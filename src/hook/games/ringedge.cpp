@@ -309,9 +309,10 @@ static const unsigned char g_creditDefault[RECORD] = {0, 0, 0, 0, 0, 0, 0, 0, 0x
 // Initial D 6 to 8's own settings record at 0x1000 (0x74 bytes, a CRC32 of its other bytes, its copy
 // right after, its game id twice at +4): its test menu's shop battle settings, +0x2B the SEAT NUMBER,
 // +0x32 and +0x37 the pair (2 and 1: pair A; 0 and 0 a cabinet alone, pair Z, which never looks for
-// its twin seat). Linked (LINK), cabinets 1 and 2 are seats 1 and 2 of pair A, as an Initial D 8 set
-// by hand in its test menu (a third cabinet keeps its own settings). Without LINK, pair A with seat 1
-// or 2 (what LINK writes; one set by hand in the test menu looks the same) is a cabinet alone again
+// its twin seat). The SEAT NUMBER is the shop's seat, 1 to 4: its test menu writes A1 (LEFT) 1, A2 (RIGHT) 2,
+// B1 3, B2 4, the pair's letter 'A' + (seat - 1) / 2 for the game (Initial D 8 +0xa25912). Linked (LINK),
+// cabinet k is seat k: cabinets 1 and 2 pair A, 3 and 4 pair B. Without LINK, a seat 1 to 4 of a pair
+// (what LINK writes; one set by hand in the test menu looks the same) is a cabinet alone again
 // (pair Z, seat 0, as the game writes it): without LINK, no twin seat can be reached. Written only once
 // the game has written its record (its first start): linked, the pair is then the next start's
 #define ID_SETTINGS 0x1000
@@ -320,7 +321,7 @@ static const unsigned char g_creditDefault[RECORD] = {0, 0, 0, 0, 0, 0, 0, 0, 0x
 static void eeprom_pair(HANDLE file)
 {
     int k = wl_link_count() > 0 ? wl_link_cabinet() : 0;
-    if (k < 0 || k > 2 || strncmp(g_game->name, "initiald", 8))
+    if (k < 0 || k > 4 || strncmp(g_game->name, "initiald", 8))
         return;
     unsigned char r[ID_SETTINGS_SIZE];
     OVERLAPPED ov;
@@ -331,7 +332,7 @@ static void eeprom_pair(HANDLE file)
         memcmp(r + 4, "SB", 2) || memcmp(r + 4, r + 8, 4))
         return;
     int pairA = r[0x32] == 2 && r[0x37] == 1;
-    if (k ? pairA && r[0x2B] == k : !pairA || r[0x2B] > 2)
+    if (k ? pairA && r[0x2B] == k : !pairA || r[0x2B] > 4)
         return; // as it should be; alone, another pair or seat (set by hand) left as it is
     r[0x2B] = (unsigned char)k;
     r[0x32] = k ? 2 : 0;
@@ -344,7 +345,7 @@ static void eeprom_pair(HANDLE file)
         WriteFile(file, r, sizeof r, &done, &ov);
     }
     if (k)
-        wl_log("eeprom: shop battle settings: pair A, SEAT NUMBER %d (cabinet %d of LINK)", k, k);
+        wl_log("eeprom: shop battle settings: pair %c, SEAT NUMBER %d (cabinet %d of LINK)", 'A' + (k - 1) / 2, k, k);
     else
         wl_log("eeprom: shop battle settings: a cabinet alone again (pair Z), as before LINK");
 }

@@ -20,19 +20,20 @@ Le numéro de la borne est son siège. Il doit être le même que le siège rég
 
 | Jeu | Section | Siège dans le jeu |
 |:--|:--|:--|
-| Initial D 6 AA | `[Game.initiald6]` | réglé par windowsloader : paire A, siège `CABINET` (bornes 1 et 2) |
-| Initial D 7 AAX | `[Game.initiald7]` | réglé par windowsloader : paire A, siège `CABINET` (bornes 1 et 2) |
-| Initial D 8 Infinity | `[Game.initiald8]` | réglé par windowsloader : `A1 (LEFT)` pour la borne 1, `A2 (RIGHT)` pour la borne 2 |
-| Initial D Zero | `[Game.idz]` | menu de test du jeu, SEAT NUMBER |
+| Initial D 6 AA | `[Game.initiald6]` | réglé par windowsloader : siège `CABINET` (bornes 1 et 2 paire A, 3 et 4 paire B) |
+| Initial D 7 AAX | `[Game.initiald7]` | réglé par windowsloader : siège `CABINET` (bornes 1 et 2 paire A, 3 et 4 paire B) |
+| Initial D 8 Infinity | `[Game.initiald8]` | réglé par windowsloader : `A1 (LEFT)`, `A2 (RIGHT)`, `B1 (LEFT)`, `B2 (RIGHT)` pour les bornes 1 à 4 |
+| Initial D Zero | `[Game.idz]` | réglé par windowsloader : `A1`, `A2`, `B1`, `B2` pour les bornes 1 à 4 |
 | Initial D THE ARCADE | `[Game.idac]` | option `SEAT` (laissée sur `S`, le siège est pris dans `CABINET`) |
 
 Le siège des menus de test est gardé dans la sauvegarde du jeu (`wl_sram.bin`, `wl_eeprom.bin`) ;
-IDSeatLauncher garde une sauvegarde par siège. La lettre est la paire : deux bornes d'une même paire ont
+windowsloader le règle d'après `CABINET` à chaque lancement. La lettre est la paire : deux bornes d'une même paire ont
 la même (`A1` et `A2`) ; `Z` joue seule, sans chercher de jumelle. Sur Initial D 6, 7 et 8, windowsloader
-écrit la paire A et le siège `CABINET` dans les réglages du jeu (`wl_eeprom.bin`, à 0x1000) une fois que
+écrit le siège `CABINET` (1 à 4 : `A1`, `A2`, `B1`, `B2`, la lettre en découle) dans les réglages du jeu
+(`wl_eeprom.bin`, à 0x1000 +0x2B) une fois que
 le jeu les a écrits lui-même : au premier lancement d'une sauvegarde neuve, la paire n'est prise qu'au
-lancement suivant. Sans `LINK`, une paire A aux sièges 1 ou 2 redevient `Z` (seule), même réglée à la main. Une troisième
-borne garde ses réglages (un siège 3 ou 4 est une autre paire, à régler à la main). Sur Initial D 8, le
+lancement suivant. Sans `LINK`, un siège 1 à 4 redevient `Z` (seule), même réglé à la main. Plus de quatre
+bornes : la cinquième garde ses réglages. Sur Initial D 8, le
 `SEAT_NUMBER` de `initialD.ini` est sans effet.
 
 Le menu de test (touche Test) relance le jeu : windowsloader le relance lui-même, avec les mêmes options
@@ -99,6 +100,8 @@ adresses. Initial D Zero refuse `AUTO` (son server box doit tourner sur la borne
 
 ### Initial D Zero
 
+- SEAT NUMBER (menu de test, GAME ASSIGNMENTS) réglé d'après `CABINET` : borne 1 `A1 (LEFT)`, 2 `A2 (RIGHT)`,
+  3 `B1 (LEFT)`, 4 `B2 (RIGHT)` ; sans `LINK`, `SINGLE` (réglages du jeu dans `wl_eeprom.bin`, à 0x1000 +0x33).
 - Comme SWDC : borne n = 192.168.172.(10 + n), MAC …:(04 + n − 1), traduite vers le PC n dans les deux sens.
 - Ses diffusions vont à chaque PC de `LINK` (le sien compris) au lieu de rester sur le PC.
 - Le server box du magasin (`ServerBoxD8_Nu_x64.exe`, lancé avec le jeu) ne reste que sur la borne 1 :

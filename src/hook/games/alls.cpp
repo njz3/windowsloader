@@ -2511,14 +2511,48 @@ static void nu_free_play(void)
     wl_log("idz: EEPROM credit record: free play %s", freePlay ? "on" : "off");
 }
 
+// Initial D Zero's shop battle seat (its test menu's GAME ASSIGNMENTS, SEAT NUMBER), in its own settings
+// record at 0x1000 of the EEPROM (0x80 bytes, a CRC-32 of the others first, "FDDV" and the game id
+// next, a copy at 0x1600): +0x33 the seat, 0 SINGLE, 1 A1 (LEFT), 2 A2 (RIGHT), 3 B1 (LEFT), 4 B2 (RIGHT),
+// as the test menu writes them. Linked (LINK and CABINET 1 to 4), the seat is the cabinet's number:
+// cabinets 1 and 2 pair A, 3 and 4 pair B. Without LINK the cabinet is cut off from the shop's network,
+// no twin seat can be reached: SINGLE again. A blank record (the game's first start) is left to the game
+#define IDZ_SETTINGS 0x1000
+#define IDZ_SETTINGS_SIZE 0x80
+#define IDZ_SETTINGS_SEAT 0x33
+static void idz_seat(void)
+{
+    if (strcmp(g_game->name, "idz"))
+        return;
+    unsigned char r[IDZ_SETTINGS_SIZE];
+    DWORD n = 0;
+    if (!nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS, 0) || n != sizeof r || !*(const unsigned *)r ||
+        *(const unsigned *)r != idac_crc32(r + 4, sizeof r - 4) || memcmp(r + 4, "FDDV", 4))
+    {
+        wl_log("idz: no settings record in wl_eeprom.bin yet (the game writes it): SEAT NUMBER from the next start");
+        return;
+    }
+    int k = linked_cabinet();
+    if (r[IDZ_SETTINGS_SEAT] == k)
+        return;
+    static const char *const names[] = {"SINGLE", "A1 (LEFT)", "A2 (RIGHT)", "B1 (LEFT)", "B2 (RIGHT)"};
+    r[IDZ_SETTINGS_SEAT] = (unsigned char)k;
+    unsigned c = idac_crc32(r + 4, sizeof r - 4);
+    memcpy(r, &c, 4);
+    nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS, 1);
+    nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS + 0x600, 1);
+    wl_log("idz: EEPROM settings record: SEAT NUMBER %s (%s)", names[k], k ? "cabinet of LINK" : "no LINK, a cabinet alone");
+}
+
 static void nu_daemon_link(void);
 
-// amdaemon's: its network card when linked (nu_daemon_link), its settings, the EEPROM's free play
+// amdaemon's: its network card when linked, its settings, the EEPROM's free play and seat
 static void nu_daemon_settings(void)
 {
     nu_daemon_link();
     amdaemon_settings();
     nu_free_play();
+    idz_seat();
 }
 
 static void idac_cabinet_option(void)
