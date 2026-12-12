@@ -46,6 +46,7 @@
 #include "filecrc.h"
 #include "game.h"
 #include "hooks.h"
+#include "link.h"
 #include "log.h"
 #include "settings.h"
 
@@ -639,7 +640,7 @@ static int to_server(const sockaddr *a, int len, sockaddr_in *to, const char *ho
         if (port > 0)
         {
             *to = *in;
-            to->sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+            to->sin_addr.s_addr = wl_link_local();
             to->sin_port = htons((u_short)port);
             return 1;
         }
@@ -655,6 +656,24 @@ static int WSAAPI allnet_connect(SOCKET s, const sockaddr *a, int len)
     // never sends that hello, so certification times out and the cabinet shows 8303. The shop
     // database (initialD.ini STORE_DB_SERVER_PORT_TCP) is 51783. Other games keep port 80.
     sockaddr_in rewritten, mapped;
+    if (a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET && wl_link_count() &&
+        (((const sockaddr_in *)a)->sin_addr.s_addr & 0xFF) != 127) // 127.0.0.1: this cabinet's own servers
+    {
+        // Another cabinet of [Game.<name>] LINK (Initial D's shop battle): its PC, the port as it is
+        // (the same game there, not the title host's servers)
+        // The shop's server on a cabinet's PC (its own address, TITLE_HOST) stays the server's: routed below
+        sockaddr_in peer = *(const sockaddr_in *)a;
+        peer.sin_addr.s_addr = wl_link_to_real(peer.sin_addr.s_addr);
+        if (wl_link_pc_of(peer.sin_addr.s_addr) && !wl_system_is_server(((const sockaddr_in *)a)->sin_addr.s_addr))
+        {
+            static volatile LONG told;
+            char t[20];
+            if (InterlockedIncrement(&told) <= 20)
+                wl_log("allnet: connect cabinet %d of LINK (%s:%u)", wl_link_pc_of(peer.sin_addr.s_addr), wl_ip_text(peer.sin_addr.s_addr, t, sizeof t),
+                       ntohs(peer.sin_port));
+            return oconnect(s, (const sockaddr *)&peer, sizeof peer);
+        }
+    }
     if (a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET)
     {
         const sockaddr_in *in = (const sockaddr_in *)a;
@@ -691,7 +710,19 @@ static int WSAAPI allnet_connect(SOCKET s, const sockaddr *a, int len)
     }
     sockaddr_in to;
     if (to_server(a, len, &to, "connect"))
+    {
+        wl_link_server_used((const sockaddr *)&to, sizeof to);
         return oconnect(s, (const sockaddr *)&to, sizeof to);
+    }
+    wl_link_server_used(a, len);
+    if (wl_link_one_pc() && a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET &&
+        ((const sockaddr_in *)a)->sin_addr.s_addr == htonl(INADDR_LOOPBACK))
+    {
+        // Several cabinets on one PC: 127.0.0.1 is this cabinet's 127.0.0.<k>, its own servers
+        to = *(const sockaddr_in *)a;
+        to.sin_addr.s_addr = wl_link_local();
+        return oconnect(s, (const sockaddr *)&to, sizeof to);
+    }
     return oconnect(s, a, len);
 }
 
@@ -1407,9 +1438,12 @@ static int aime_answer(const unsigned char *q, unsigned char *a)
     case 0x11: // FeliCa lookup (extended)
         length = 0x140;
         break;
+    case 0x13: // the extended log (amdaemon of Initial D THE ARCADE 3.21): 20 results, then 12 bytes;
+        length = 0x40; // the header alone made amdaemon call the Aime server offline, and the game went offline
+        break;
     case 0x66: // goodbye
         return 0;
-    default: // 07 and 09 logs, 13 the extended one, 64 hello: the header only
+    default: // 07 and 09 logs, 64 hello: the header only
         break;
     }
     memset(a, 0, length);
@@ -1419,6 +1453,8 @@ static int aime_answer(const unsigned char *q, unsigned char *a)
     a[6] = (unsigned char)length, a[7] = (unsigned char)(length >> 8);
     a[8] = 1;                       // status: done
     memcpy(a + 10, q + 10, 6 + 4 + 12); // the game, the shop, the keychip
+    if (cmd == 0x13)
+        memset(a + 0x20, 1, 20); // each log: taken
     int forwarded = 0;
     if (cmd == 0x01 || cmd == 0x02 || cmd == 0x04 || cmd == 0x05 || cmd == 0x0F || cmd == 0x11)
     {
@@ -1514,7 +1550,7 @@ static DWORD WINAPI aime_server(void *unused)
     sockaddr_in a = {};
     a.sin_family = AF_INET;
     a.sin_port = htons(AIME_PORT);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = wl_link_local();
     if (s == INVALID_SOCKET || bind(s, (const sockaddr *)&a, sizeof a) || listen(s, 16))
     {
         wl_log("allnet: the Aime server could not listen on 127.0.0.1:%d (error %d)", AIME_PORT, WSAGetLastError());
@@ -1638,7 +1674,7 @@ static DWORD WINAPI server_thread(void *unused)
     sockaddr_in a = {};
     a.sin_family = AF_INET;
     a.sin_port = htons((u_short)g_serverPort);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = wl_link_local();
     if (s == INVALID_SOCKET || bind(s, (const sockaddr *)&a, sizeof a) || listen(s, 16))
     {
         wl_log("allnet: the server could not listen on 127.0.0.1:%d (error %d)", g_serverPort, WSAGetLastError());
@@ -1794,7 +1830,7 @@ static DWORD WINAPI matching_server(void *unused)
     sockaddr_in a = {};
     a.sin_family = AF_INET;
     a.sin_port = htons(MATCHING_PORT);
-    a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    a.sin_addr.s_addr = wl_link_local();
     BOOL reuse = 1;
     if (s != INVALID_SOCKET)
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse, sizeof reuse);
@@ -1906,6 +1942,14 @@ void wl_allnet_game_names(void)
     int ghn = wl_patch_iat(exe, "WS2_32.dll", (const char *)(ULONG_PTR)52, (void *)allnet_gethostbyname, (void **)&ogethostbyname) ||
               wl_patch_iat(exe, "WS2_32.dll", "gethostbyname", (void *)allnet_gethostbyname, (void **)&ogethostbyname);
     wl_log("allnet: the game's own name lookups taken: getaddrinfo %d, GetAddrInfoW %d, gethostbyname %d", gai, gaiw, ghn);
+}
+
+// In the game (Initial D THE ARCADE): the shop's router its own lookup finds (tenporouter.loc), a
+// cabinet's: 10.x.x.254, as its PC checks want it (2.10 and later)
+void wl_allnet_game_router(unsigned router)
+{
+    snprintf(g_router, sizeof g_router, "%u.%u.%u.%u", router >> 24, router >> 16 & 0xFF, router >> 8 & 0xFF, router & 0xFF);
+    wl_log("allnet: the game's shop router (tenporouter.loc) at %s", g_router);
 }
 
 void wl_allnet_start(unsigned gateway)

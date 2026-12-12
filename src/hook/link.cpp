@@ -72,6 +72,21 @@ ULONG wl_link_ip(int k)
 
 static int link_auto(void);
 
+static int link_read(void);
+
+int wl_link_number(void)
+{
+    // LINK = AUTO: no search here (it would make this process a cabinet of its own): 0
+    char list[16];
+    wl_game_option("LINK", list, sizeof list);
+    const char *word = list + strspn(list, " \t");
+    if (!_strnicmp(word, "AUTO", 4))
+        return 0;
+    if (g_count) // read already by this process (wl_link_settings): not read again under the link
+        return g_cabinet;
+    return link_read() ? g_cabinet : 0;
+}
+
 int wl_link_auto_only(void)
 {
     g_count = 0;
@@ -89,7 +104,9 @@ int wl_link_address(int k, char *buf, size_t size)
 static void link_patch(HMODULE exe);
 static int link_auto(void);
 
-int wl_link_settings(HMODULE exe)
+// [Game.<name>] LINK and CABINET read: LINK's PCs and this cabinet's number (LINK = AUTO: found on
+// the network). Returns the cabinets' count, 0 alone
+static int link_read(void)
 {
     char list[256];
     wl_game_option("LINK", list, sizeof list);
@@ -100,9 +117,7 @@ int wl_link_settings(HMODULE exe)
     else if (!_stricmp(word, "AUTO"))
     {
         g_count = 0;
-        if (link_auto())
-            link_patch(exe);
-        return g_count;
+        return link_auto() ? g_count : 0;
     }
     int cabinet = wl_game_option_int("CABINET");
     g_count = 0;
@@ -149,8 +164,15 @@ int wl_link_settings(HMODULE exe)
     g_cabinet = g_count ? cabinet : 1;
     char t[20];
     if (g_count)
+        wl_log("link: cabinet %d of %d, its PC %s", g_cabinet, g_count, wl_ip_text(g_address[g_cabinet - 1], t, sizeof t));
+    return g_count;
+}
+
+int wl_link_settings(HMODULE exe)
+{
+    if (link_read())
     {
-        wl_log("link: cabinet %d of %d, its PC %s; the game talks to LINK's PCs only", g_cabinet, g_count, wl_ip_text(g_address[g_cabinet - 1], t, sizeof t));
+        wl_log("link: the game talks to LINK's PCs only (and the servers the user named)");
         link_patch(exe);
     }
     return g_count;
@@ -562,6 +584,44 @@ int wl_link_pc_of(ULONG ip)
     return pc_of(ip);
 }
 
+// The shop's server (TITLE_HOST, ArcServer) on the PC of one of LINK's cabinets: the same address
+// as that cabinet. The ports the game sent to or connected to there (wl_link_server_used) are the
+// server's: what comes from them stays the server's (p_recvfrom, p_getpeername), not the cabinet's
+static volatile LONG g_serverEnd[32]; // ports (network order), with their addresses
+static volatile LONG g_serverEndIp[32];
+static volatile LONG g_serverEnds;
+
+void wl_link_server_used(const sockaddr *a, int len)
+{
+    if (!g_count || !a || len < (int)sizeof(sockaddr_in) || a->sa_family != AF_INET)
+        return;
+    const sockaddr_in *in = (const sockaddr_in *)a;
+    if (!pc_of(in->sin_addr.s_addr) || !wl_system_is_server(in->sin_addr.s_addr))
+        return;
+    LONG n = g_serverEnds < 32 ? g_serverEnds : 32;
+    for (LONG i = 0; i < n; i++)
+        if (g_serverEndIp[i] == (LONG)in->sin_addr.s_addr && g_serverEnd[i] == (LONG)in->sin_port)
+            return;
+    LONG i = InterlockedIncrement(&g_serverEnds) - 1;
+    if (i >= 32)
+        return;
+    g_serverEnd[i] = in->sin_port;
+    g_serverEndIp[i] = (LONG)in->sin_addr.s_addr;
+    char t[20];
+    wl_log("link: %s:%u is the shop's server (on the PC of cabinet %d): its answers keep its address", wl_ip_text(in->sin_addr.s_addr, t, sizeof t),
+           ntohs(in->sin_port), pc_of(in->sin_addr.s_addr));
+}
+
+static int server_end(const sockaddr *a)
+{
+    const sockaddr_in *in = (const sockaddr_in *)a;
+    LONG n = g_serverEnds < 32 ? g_serverEnds : 32;
+    for (LONG i = 0; i < n; i++)
+        if (g_serverEndIp[i] == (LONG)in->sin_addr.s_addr && g_serverEnd[i] == (LONG)in->sin_port)
+            return 1;
+    return 0;
+}
+
 ULONG wl_link_to_real(ULONG ip)
 {
     return to_real(ip);
@@ -775,6 +835,84 @@ static void tcp_end(SOCKET s, int pc, const char *what, DWORD err)
 // ------------------------------------------------------------------------------
 // The game's sockets
 // ------------------------------------------------------------------------------
+
+// ------------------------------------------------------------------------------
+// The other cabinets as peers (wl_link_settings_peers): the game's sockets stay system.cpp's
+// ------------------------------------------------------------------------------
+// Initial D 6, 7 and 8: the shop's server box (TITLE_HOST) found by a broadcast, its servers'
+// ports taken to ArcServer's (wl_system_port_map), the cabinet's card (netenv.cpp) and the
+// connections allnet.cpp routes all stay as they are. Only what the game hears is made the link's:
+// a datagram or a connection from LINK's PC k comes from the cabinet's address net.(first + k - 1);
+// system.cpp sends the game's datagrams to LINK's PCs (wl_system_lan_peers), allnet.cpp connects.
+
+static int(WSAAPI *o_peerRecvfrom)(SOCKET, char *, int, int, sockaddr *, int *);
+static int WSAAPI p_recvfrom(SOCKET s, char *buf, int n, int flags, sockaddr *from, int *fromLen)
+{
+    int r = o_peerRecvfrom(s, buf, n, flags, from, fromLen);
+    if (r < 0 || !g_count || !from || !fromLen || !is_inet(from, *fromLen))
+        return r;
+    if (wl_system_one_pc_from((sockaddr_in *)from)) // the shop's server's, by the cabinet's way out
+        return r;
+    int pc = pc_of(((const sockaddr_in *)from)->sin_addr.s_addr);
+    if (pc && !server_end(from))
+    {
+        DWORD err = WSAGetLastError();
+        count(pc, 0, r);
+        packet("received from", pc, (const sockaddr_in *)from, s, buf, r);
+        to_game(from);
+        WSASetLastError(err);
+    }
+    return r;
+}
+
+static SOCKET(WSAAPI *o_peerAccept)(SOCKET, sockaddr *, int *);
+static SOCKET WSAAPI p_accept(SOCKET s, sockaddr *a, int *len)
+{
+    SOCKET r = o_peerAccept(s, a, len);
+    if (r == INVALID_SOCKET || !g_count || !a || !len || !is_inet(a, *len))
+        return r;
+    int pc = pc_of(((const sockaddr_in *)a)->sin_addr.s_addr);
+    if (pc)
+    {
+        char t[20];
+        wl_log("link: accept cabinet %d (%s:%u)", pc, wl_ip_text(((const sockaddr_in *)a)->sin_addr.s_addr, t, sizeof t),
+               ntohs(((const sockaddr_in *)a)->sin_port));
+        to_game(a);
+    }
+    return r;
+}
+
+static int(WSAAPI *o_peerGetpeername)(SOCKET, sockaddr *, int *);
+static int WSAAPI p_getpeername(SOCKET s, sockaddr *a, int *len)
+{
+    int r = o_peerGetpeername(s, a, len);
+    if (!r && g_count && len && is_inet(a, *len) && !server_end(a))
+        to_game(a);
+    return r;
+}
+
+static int patch(HMODULE exe, const char *dll, int ordinal, const char *name, void *fn, void **original);
+
+int wl_link_settings_peers(HMODULE exe, const char *net, int first)
+{
+    if (!link_read())
+        return 0;
+    wl_link_virtual_net_from(net, first);
+    int a = patch(exe, "WS2_32.dll", 17, "recvfrom", (void *)p_recvfrom, (void **)&o_peerRecvfrom);
+    int b = patch(exe, "WS2_32.dll", 1, "accept", (void *)p_accept, (void **)&o_peerAccept);
+    int c = patch(exe, "WS2_32.dll", 5, "getpeername", (void *)p_getpeername, (void **)&o_peerGetpeername);
+    wl_log("link: LINK's PCs are the game's peers, its other sockets as they were (recvfrom %d, accept %d, getpeername %d)", a, b, c);
+    wl_system_lan_peers(1);
+    return g_count;
+}
+
+void wl_link_peer_sent(int pc, const sockaddr_in *to, SOCKET s, const char *data, int n)
+{
+    if (pc < 1 || pc > g_count)
+        return;
+    count(pc, 1, n);
+    packet("sent to", pc, to, s, data, n);
+}
 
 static int(WSAAPI *o_bind)(SOCKET, const sockaddr *, int);
 // The cabinets of a link on one PC (a test: LINK's addresses 127.x, each cabinet its own): each
@@ -1017,7 +1155,7 @@ static int WSAAPI l_sendto(SOCKET s, const char *buf, int n, int flags, const so
         return r;
     }
     int pc = pc_of(ip);
-    if (!pc && !local(ip))
+    if (!pc && !local(ip) && !wl_system_address_allowed(ip)) // a server the user named goes through, as connect's does
     {
         refused("sendto", &to);
         return n; // lost, as on a network
@@ -1047,7 +1185,7 @@ static int WSAAPI l_recvfrom(SOCKET s, char *buf, int n, int flags, sockaddr *fr
             return r;
         ULONG ip = ((const sockaddr_in *)f)->sin_addr.s_addr;
         int pc = pc_of(ip);
-        if (pc || local(ip) || tries >= 16)
+        if (pc || local(ip) || tries >= 16 || wl_system_address_allowed(ip)) // a server the user named is heard
         {
             DWORD err = WSAGetLastError();
             if (pc)
@@ -1130,6 +1268,21 @@ static int WSAAPI l_closesocket(SOCKET s)
 static ULONG own(void)
 {
     return g_count ? g_address[g_cabinet - 1] : 0;
+}
+
+int wl_link_one_pc(void)
+{
+    if (!g_count)
+        return 0;
+    for (int i = 0; i < g_count; i++)
+        if ((g_address[i] & 0xFF) != 127)
+            return 0;
+    return 1;
+}
+
+ULONG wl_link_local(void)
+{
+    return wl_link_one_pc() ? own() : htonl(INADDR_LOOPBACK);
 }
 
 // The PC's own name: its LINK address alone. GRID advertises the first address of

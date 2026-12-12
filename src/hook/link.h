@@ -22,10 +22,22 @@
 // sockets made the link's (its import table's: ws2_32 by number or by name, iphlpapi); alone, they
 // stay system.cpp's (off the local network). Returns the cabinets' count, 0 alone
 int wl_link_settings(HMODULE exe);
+// [Game.<name>] LINK and CABINET read for a game whose sockets must stay system.cpp's (Initial D
+// 6, 7 and 8: the shop's server box found by a broadcast on TITLE_HOST, its servers' ports mapped):
+// cabinet k is net.(first + k - 1) as with wl_link_virtual_net_from, what the game hears from LINK's
+// PCs comes from those addresses, and system.cpp lets the game's datagrams reach LINK's PCs (a
+// broadcast to each of them besides the shop's server: wl_system_lan_peers). Returns the cabinets'
+// count, 0 alone (the game then stays off the local network, as before)
+int wl_link_settings_peers(HMODULE exe, const char *net, int first);
+// system.cpp's datagram to LINK's PC pc, counted and logged as the link's own
+void wl_link_peer_sent(int pc, const sockaddr_in *to, SOCKET s, const char *data, int n);
 // LINK = AUTO for a game whose own module makes its sockets the link's (Mario Kart DX): the
 // cabinets found and this one's number (wl_link_cabinet, wl_link_count, wl_link_ip), the game's
 // sockets left as they are. Returns the cabinets' count (AUTO's maximum), 0 alone
 int wl_link_auto_only(void);
+// LINK and CABINET read (fixed addresses, not AUTO's search), nothing of the network taken: this
+// cabinet's number, 0 alone (a process that only needs it: amdaemon)
+int wl_link_number(void);
 // LINK's PC k (1..), network order; 0 when there is none (AUTO: not started yet)
 ULONG wl_link_ip(int k);
 // A game that gives its cabinets addresses of its own, net.k for cabinet k (Sonic & Sega All-Stars
@@ -61,6 +73,15 @@ int wl_link_address(int k, char *buf, size_t size);
 // its PC's, and a PC's made the game's; a datagram with PC pc counted and logged as the link's own
 // ("sent to", "received from")
 int wl_link_pc_of(ULONG ip);
+// The shop's server reached at an address of LINK (its PC is a cabinet's): its port remembered, what
+// comes from there stays the server's (recvfrom, getpeername)
+void wl_link_server_used(const sockaddr *a, int len);
+// Several cabinets on one PC (a test: LINK = 127.0.0.1,127.0.0.2, each game its CABINET): 1 when every
+// PC of LINK is on the loopback. Then each cabinet's own servers (pcp, ALL.Net's) and the game's
+// sockets are on its own address of LINK (127.0.0.<k>), wl_link_local, not 127.0.0.1 for all
+int wl_link_one_pc(void);
+// This cabinet's loopback address, network order: 127.0.0.1, or its LINK address on one PC
+ULONG wl_link_local(void);
 ULONG wl_link_to_real(ULONG ip);
 void wl_link_to_game(sockaddr_in *a);
 void wl_link_traffic(const char *what, int pc, const sockaddr_in *peer, SOCKET s, const char *data, int n);

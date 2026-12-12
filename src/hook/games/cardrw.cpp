@@ -90,12 +90,26 @@ static CRITICAL_SECTION g_lock;
 static unsigned char g_card[CARD_SIZE];
 static int g_cardPlayer;          // the player's card, not the stocker's
 static int g_cardInside;          // the player's card is in the unit (R)
+static int g_stockerOut;          // the stocker's card is in the unit, being bought (until its eject)
 static int g_cardDirty;           // written since it was last saved
 static DWORD g_lastWrite;         // when the game last wrote a block
 static char g_cardCode[24];       // the access code the card belongs to
 static unsigned g_pointer;        // the write pointer, in blocks
 static DWORD g_ejected;           // when the last eject was asked, 0 when none
 static volatile LONG g_insertHeld;
+// The RFID serial of the card at the reader, fixed when the card comes to it. picodaemon selects
+// the card by this serial: a serial that changes under it (a card bought, then saved under the
+// player's new number) is another card to it, and the game waits for its own one forever.
+static unsigned g_serial;
+
+// A card's serial, made of its access code ("": the stocker's blank card)
+static unsigned card_serial(const char *code)
+{
+    unsigned serial = 0x49443800;
+    for (int i = 0; code[i]; i++)
+        serial = serial * 31 + (unsigned char)code[i];
+    return serial;
+}
 
 static const char *SECTION = "Game.initiald8";
 static const char *ROUTE = "id8"; // ArcServer's /id8/card or /id7/card: Initial D 7 has its own save
@@ -121,6 +135,7 @@ static void blank_card(void)
     g_cardPlayer = 0;
     g_cardDirty = 0;
     g_pointer = 0;
+    g_serial = card_serial("");
 }
 
 // ------------------------------------------------------------------------------
@@ -392,10 +407,15 @@ static DWORD WINAPI insert_thread(LPVOID)
     else
         found = local_read(code, card);
     EnterCriticalSection(&g_lock);
-    if (found)
+    if (found && (g_cardInside || g_stockerOut))
+        // A card is in the unit already (the player's, or the stocker's being bought): it stays, the
+        // game may be writing it
+        wl_log("card unit: card %s left out: a card is in the unit already%s", code, g_stockerOut ? " (being bought)" : "");
+    else if (found)
     {
         memcpy(g_card, card, CARD_SIZE);
         snprintf(g_cardCode, sizeof g_cardCode, "%s", code);
+        g_serial = card_serial(code);
         g_cardPlayer = 1;
         g_cardInside = 1;
         g_cardDirty = 0;
@@ -423,7 +443,7 @@ static DWORD WINAPI key_thread(LPVOID)
         {
             static unsigned last;
             WlNfcCard c;
-            if (wl_nfc_card(&c) && c.serial != last && !g_cardInside && InterlockedExchange(&g_insertHeld, 1) == 0)
+            if (wl_nfc_card(&c) && c.serial != last && !g_cardInside && !g_stockerOut && InterlockedExchange(&g_insertHeld, 1) == 0)
             {
                 last = c.serial;
                 char digits[21];
@@ -436,7 +456,7 @@ static DWORD WINAPI key_thread(LPVOID)
             continue;
         }
         int held = (GetAsyncKeyState(VK_INSERT) & 0x8000) != 0;
-        if (held && !was && !g_cardInside && InterlockedExchange(&g_insertHeld, 1) == 0)
+        if (held && !was && !g_cardInside && !g_stockerOut && InterlockedExchange(&g_insertHeld, 1) == 0)
             CloseHandle(CreateThread(NULL, 0, insert_thread, NULL, 0, NULL));
         was = held;
         Sleep(50);
@@ -466,6 +486,7 @@ static void eject(void)
     else
         wl_log("card unit: card ejected%s", g_cardPlayer ? " (nothing new to save)" : "");
     g_cardInside = 0;
+    g_stockerOut = 0;
     blank_card();
 }
 
@@ -475,11 +496,9 @@ static int rfid(const unsigned char *d, int n, unsigned char *a)
     unsigned char cmd = n > 0 ? d[0] : 0;
     switch (cmd)
     {
-    case 0x4D: // request: the card's type, a word, its serial
+    case 0x4D: // request: the card's type, a word, its serial (the same while the card stays)
     {
-        unsigned serial = 0x49443800;
-        for (int i = 0; g_cardCode[i]; i++)
-            serial = serial * 31 + (unsigned char)g_cardCode[i];
+        unsigned serial = g_serial;
         a[0] = 0x2B;
         a[1] = 0x00;
         a[2] = 0x01;
@@ -612,6 +631,10 @@ static BOOL unit_write(const void *buffer, DWORD size, DWORD *written, LONGLONG 
             g_pending = 1;
             if (g_command == 0x80)
                 eject();
+            else if (g_command == 0x40 && !g_cardInside) // the stocker's card into the unit: a card bought
+                g_stockerOut = 1;
+            else if (g_command == 0x33) // a player's card asked for: no card being bought any more
+                g_stockerOut = 0;
             g_inLength = 0;
             unsigned char ack = ACK;
             queue(&ack, 1);

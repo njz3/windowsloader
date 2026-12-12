@@ -784,6 +784,45 @@ static LSTATUS WINAPI hRegQueryValueExW(HKEY key, LPCWSTR name, LPDWORD reserved
     return vkey_query(k, name ? wl_u8(name, n, sizeof n) : NULL, type, data, size, 1);
 }
 
+// RegGetValue: a key and one of its values in one call (Initial D THE ARCADE reads its platform,
+// PlatformName, so: else "Platform: Unknown", Microsoft Edge opened and no main cabinet in the shop).
+// Enough for that: the type filter (RRF_RT_*) only; RRF_NOEXPAND, RRF_ZEROONFAILURE and the final NUL
+// RegGetValue guarantees are not done: strings as vkey_query gives them
+static LSTATUS vkey_get(int k, const char *name, DWORD flags, LPDWORD type, PVOID data, LPDWORD size, int wide)
+{
+    DWORD t = 0;
+    LSTATUS r = vkey_query(k, name, &t, (LPBYTE)data, size, wide);
+    if (r == ERROR_SUCCESS || r == ERROR_MORE_DATA)
+    {
+        DWORD allowed = t == REG_SZ ? RRF_RT_REG_SZ : t == REG_DWORD ? RRF_RT_REG_DWORD : t == REG_BINARY ? RRF_RT_REG_BINARY
+                        : t == REG_QWORD ? RRF_RT_REG_QWORD : t == REG_MULTI_SZ ? RRF_RT_REG_MULTI_SZ : t == REG_EXPAND_SZ ? RRF_RT_REG_EXPAND_SZ : RRF_RT_ANY;
+        if (!(flags & allowed & RRF_RT_ANY))
+            return ERROR_UNSUPPORTED_TYPE;
+        if (type)
+            *type = t;
+    }
+    return r;
+}
+
+static LSTATUS(WINAPI *oRegGetValueA)(HKEY, LPCSTR, LPCSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+static LSTATUS WINAPI hRegGetValueA(HKEY key, LPCSTR sub, LPCSTR name, DWORD flags, LPDWORD type, PVOID data, LPDWORD size)
+{
+    int k = vkey_find(key, sub);
+    if (k < 0)
+        return oRegGetValueA(key, sub, name, flags, type, data, size);
+    return vkey_get(k, name, flags, type, data, size, 0);
+}
+
+static LSTATUS(WINAPI *oRegGetValueW)(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+static LSTATUS WINAPI hRegGetValueW(HKEY key, LPCWSTR sub, LPCWSTR name, DWORD flags, LPDWORD type, PVOID data, LPDWORD size)
+{
+    char s[256], n[64];
+    int k = vkey_find(key, sub ? wl_u8(sub, s, sizeof s) : NULL);
+    if (k < 0)
+        return oRegGetValueW(key, sub, name, flags, type, data, size);
+    return vkey_get(k, name ? wl_u8(name, n, sizeof n) : NULL, flags, type, data, size, 1);
+}
+
 static LSTATUS(WINAPI *oRegSetValueExA)(HKEY, LPCSTR, DWORD, DWORD, const BYTE *, DWORD);
 static LSTATUS WINAPI hRegSetValueExA(HKEY key, LPCSTR name, DWORD reserved, DWORD type, const BYTE *data, DWORD size)
 {
@@ -1653,21 +1692,66 @@ static const char *sockaddr_text(const struct sockaddr *a, int len, char *buf, s
 // other cabinets, its broadcast) is taken and dropped: the cabinet is alone on it.
 static volatile LONG g_cabinetNet; // its first three bytes, 0 for none
 static void probe_forget(UINT_PTR s);
+// The other cabinets of LINK reachable by the game's own sockets (wl_system_lan_peers, link.cpp's
+// wl_link_settings_peers: Initial D 6 to 8 in the shop's battle)
+static int g_lanPeers;
+
 static int(WINAPI *obind)(UINT_PTR, const struct sockaddr *, int);
+static int(WINAPI *ogetsockname)(UINT_PTR, struct sockaddr *, int *);
+
+// Several cabinets on one PC (wl_link_one_pc): a game's socket not bound yet bound to the cabinet's
+// own 127.0.0.<k> before it reaches another cabinet, so that one knows where it came from (127.0.0.1,
+// cabinet 1's, otherwise)
+static void one_pc_bind(UINT_PTR s)
+{
+    if (!g_lanPeers || !wl_link_one_pc() || !ogetsockname)
+        return;
+    struct sockaddr_in at = {};
+    int n = sizeof at;
+    if (!ogetsockname(s, (struct sockaddr *)&at, &n) && (at.sin_port || at.sin_addr.s_addr))
+        return; // bound already
+    DWORD err = GetLastError();
+    struct sockaddr_in own = {};
+    own.sin_family = AF_INET;
+    own.sin_addr.s_addr = wl_link_local();
+    obind(s, (const struct sockaddr *)&own, sizeof own);
+    SetLastError(err);
+}
 static int WINAPI hbind(UINT_PTR s, const struct sockaddr *a, int len)
 {
     probe_forget(s);
     int game = !wl_busy() && !wl_is_system_caller(WL_CALLER);
     unsigned char local[16];
     const unsigned char *b = (const unsigned char *)a;
-    if (game && a && len >= 8 && len <= (int)sizeof local && ((const unsigned short *)a)[0] == 2 /* AF_INET */ && b[4] != 127 &&
+    if (game && g_lanPeers && wl_link_one_pc() && a && len >= 8 && len <= (int)sizeof local && ((const unsigned short *)a)[0] == 2 /* AF_INET */ &&
+        (!*(const ULONG *)(b + 4) || b[4] == 127 || wl_link_pc_of(wl_link_to_real(*(const ULONG *)(b + 4))) == wl_link_cabinet()))
+    {
+        // Several cabinets on one PC: each game on its own 127.0.0.<k>, the same ports for all
+        char t[32], where[128];
+        wl_log("bind %s: on this cabinet's own address of LINK instead (cabinets on one PC) [%s]", sockaddr_text(a, len, t, sizeof t),
+               where_of(WL_CALLER, where, sizeof where));
+        memcpy(local, a, len);
+        *(ULONG *)(local + 4) = wl_link_local();
+        a = (const struct sockaddr *)local;
+    }
+    else if (game && g_lanPeers && a && len >= 8 && len <= (int)sizeof local && ((const unsigned short *)a)[0] == 2 /* AF_INET */ &&
+        wl_link_pc_of(wl_link_to_real(*(const ULONG *)(b + 4))) == wl_link_cabinet())
+    {
+        char t[32], where[128];
+        wl_log("bind %s: the cabinet's own address of LINK, on any address of this PC instead [%s]", sockaddr_text(a, len, t, sizeof t),
+               where_of(WL_CALLER, where, sizeof where));
+        memcpy(local, a, len);
+        local[4] = local[5] = local[6] = local[7] = 0;
+        a = (const struct sockaddr *)local;
+    }
+    else if (game && a && len >= 8 && len <= (int)sizeof local && ((const unsigned short *)a)[0] == 2 /* AF_INET */ && b[4] != 127 &&
         (b[4] || b[5] || b[6] || b[7]))
     {
         char t[32], where[128];
         wl_log("bind %s: on 127.0.0.1 instead [%s]", sockaddr_text(a, len, t, sizeof t), where_of(WL_CALLER, where, sizeof where));
         memcpy(local, a, len);
         InterlockedExchange(&g_cabinetNet, (LONG)(b[4] << 16 | b[5] << 8 | b[6]));
-        local[4] = 127, local[5] = 0, local[6] = 0, local[7] = 1;
+        *(ULONG *)(local + 4) = wl_link_local(); // 127.0.0.1 (a cabinet's own on one PC of several)
         a = (const struct sockaddr *)local;
     }
     int r = obind(s, a, len);
@@ -1844,7 +1928,6 @@ static void probe_forget(UINT_PTR s)
             g_probes[i] = 0;
 }
 
-static int(WINAPI *ogetsockname)(UINT_PTR, struct sockaddr *, int *);
 static int WINAPI hgetsockname(UINT_PTR s, struct sockaddr *a, int *len)
 {
     unsigned ip;
@@ -1911,8 +1994,28 @@ static int WINAPI hconnect(UINT_PTR s, const struct sockaddr *a, int len)
         if (wl_system_game_server_route(WL_CALLER, (struct sockaddr *)routed, 16))
             a = (const struct sockaddr *)routed, len = 16;
     }
+    struct sockaddr_in peer;
+    if (game && g_lanPeers && a && len >= (int)sizeof peer && ((const unsigned short *)a)[0] == 2 /* AF_INET */ &&
+        ((const unsigned char *)a)[4] != 127) // 127.0.0.1: this cabinet's own servers
+    {
+        memcpy(&peer, a, sizeof peer);
+        peer.sin_addr.s_addr = wl_link_to_real(peer.sin_addr.s_addr);
+        if (wl_link_pc_of(peer.sin_addr.s_addr) && !wl_system_is_server(((const struct sockaddr_in *)a)->sin_addr.s_addr))
+        {
+            one_pc_bind(s);
+            int r = oconnect(s, (const struct sockaddr *)&peer, sizeof peer);
+            DWORD err = GetLastError();
+            char t[32], where[128];
+            wl_log("connect %s (cabinet %d of LINK) -> %d [%s]", sockaddr_text((const struct sockaddr *)&peer, sizeof peer, t, sizeof t),
+                   wl_link_pc_of(peer.sin_addr.s_addr), r, where_of(WL_CALLER, where, sizeof where));
+            SetLastError(err);
+            return r;
+        }
+    }
     if (game && a != (const struct sockaddr *)routed && lan_refused(a, len, "connect", WL_CALLER))
         return -1; // SOCKET_ERROR
+    if (game && g_lanPeers)
+        wl_link_server_used(a, len);
     int r = oconnect(s, a, len);
     DWORD err = GetLastError(); // WSAEWOULDBLOCK on a non-blocking socket: the game reads it
     if (game)
@@ -1941,6 +2044,17 @@ static unsigned long (*g_broadcastTarget)(void);
 void wl_system_broadcast_to(unsigned long (*target)(void))
 {
     g_broadcastTarget = target;
+}
+
+// The shop's server (TITLE_HOST: broadcast_to's, or an address allowed as a server's), which may be
+// on the PC of one of LINK's cabinets: what the game sends to that address itself goes the server's
+// way (ports mapped, allnet.cpp's routing), not the cabinet's. The cabinet stays reached by its
+// address of the game's network (net.k), which LINK's code makes its PC's
+int wl_system_is_server(unsigned long ip)
+{
+    if (!ip || (ip & 0xFF) == 127)
+        return 0;
+    return (g_broadcastTarget && g_broadcastTarget() == ip) || wl_system_address_allowed(ip);
 }
 
 static unsigned short g_portFrom[16], g_portTo[16]; // network order
@@ -1980,7 +2094,229 @@ static const struct sockaddr *port_mapped(const struct sockaddr *a, int len, uns
     return (const struct sockaddr *)out;
 }
 
+void wl_system_lan_peers(int on)
+{
+    g_lanPeers = on;
+}
+
 static int(WINAPI *osendto)(UINT_PTR, const char *, int, int, const struct sockaddr *, int);
+
+// The game's datagram to the other cabinets (g_lanPeers): to a cabinet's address (the game's,
+// net.k, or its PC's) its PC, the port as it is (not mapped: the other cabinet runs the same game);
+// a broadcast (x.x.x.255) to each other cabinet's PC, then on as before (to broadcast_to's server).
+// 1 when it is done with (*r the game's result), 0 to go on
+// Initial D 6 to 8's cabinet packets ("IDB" and the game's letter, 0x400 or 0x480 bytes) to another
+// cabinet: the sender's address at +0x24 (host order), which the shop's server box writes in when it
+// passes them on, and where the twin seat answers. The cabinet leaves it 0 here (its answers went to
+// 0.0.0.0): its address of the game's network, which the other's sockets take to this PC. In copy
+static const char *stamp_sender(const char *buf, int n, char *copy)
+{
+    if (n < 0x30 || n > 0x480 || memcmp(buf, "IDB", 3) || *(const ULONG *)(buf + 0x24))
+        return buf;
+    memcpy(copy, buf, n);
+    struct sockaddr_in self = {};
+    self.sin_family = AF_INET;
+    self.sin_addr.s_addr = wl_link_ip(wl_link_cabinet());
+    wl_link_to_game(&self);
+    *(ULONG *)(copy + 0x24) = ntohl(self.sin_addr.s_addr);
+    return copy;
+}
+
+static int peers_sendto(UINT_PTR s, const char *buf, int n, int flags, const struct sockaddr *a, int len, int *r)
+{
+    char copy[0x480];
+    struct sockaddr_in to = {};
+    memcpy(&to, a, len < (int)sizeof to ? len : sizeof to);
+    ULONG ip = wl_link_to_real(to.sin_addr.s_addr);
+    // Initial D 6 to 8's packets to the shop's server box ("IDB" and the game's letter, the command at
+    // +4) for the twin seat (the pair link: 4, then its answers): the real box hands them to the other
+    // cabinets; ArcServer's does not. They go to each other cabinet of LINK as well, on the same port
+    // (theirs), as if the box had passed them on. Its own (0x0E looking for the box, 0x10 alive) stay
+    // the box's
+    if (g_broadcastTarget && n >= 0x30 && !memcmp(buf, "IDB", 3) && to.sin_addr.s_addr == g_broadcastTarget())
+    {
+        unsigned cmd = *(const unsigned *)(buf + 4);
+        if (cmd != 0x0E && cmd != 0x10)
+        {
+            buf = stamp_sender(buf, n, copy);
+            int own = wl_link_cabinet();
+            for (int k = 1; k <= wl_link_count(); k++)
+            {
+                ULONG pc = wl_link_ip(k);
+                if (k == own || !pc)
+                    continue;
+                struct sockaddr_in peer = to;
+                peer.sin_addr.s_addr = pc;
+                one_pc_bind(s);
+                int sent = osendto(s, buf, n, flags, (const struct sockaddr *)&peer, sizeof peer);
+                wl_link_peer_sent(k, &peer, (SOCKET)s, buf, sent);
+            }
+            static volatile LONG told;
+            if (InterlockedIncrement(&told) <= 6)
+                wl_log("sendto the shop's server box: command 0x%02X (pair %c, seat %d) to the other cabinets of LINK too", cmd,
+                       buf[0x2B] ? buf[0x2B] : '?', buf[0x2A]);
+        }
+        return 0; // and to the box
+    }
+    if (wl_system_is_server(to.sin_addr.s_addr)) // the server itself, on a PC of LINK: the server's way
+        return 0;
+    if ((ip >> 24) == 255)
+    {
+        int own = wl_link_cabinet(), others = 0;
+        for (int k = 1; k <= wl_link_count(); k++)
+        {
+            ULONG pc = wl_link_ip(k);
+            if (k == own || !pc)
+                continue;
+            struct sockaddr_in peer = to;
+            peer.sin_addr.s_addr = pc;
+            one_pc_bind(s);
+            int sent = osendto(s, buf, n, flags, (const struct sockaddr *)&peer, sizeof peer);
+            wl_link_peer_sent(k, &peer, (SOCKET)s, buf, sent);
+            others++;
+        }
+        static volatile LONG told;
+        if (others && InterlockedIncrement(&told) <= 4)
+        {
+            char t[32], where[128];
+            wl_log("sendto %s: to the %d other cabinet(s) of LINK too [%s]", sockaddr_text(a, len, t, sizeof t), others,
+                   where_of(WL_CALLER, where, sizeof where));
+        }
+        if (g_broadcastTarget && g_broadcastTarget())
+            return 0; // and to the shop's server
+        *r = n;       // no server: the others only
+        return 1;
+    }
+    int pc = wl_link_pc_of(ip);
+    if (!pc || ((const unsigned char *)&to.sin_addr)[0] == 127) // 127.0.0.1: this cabinet's own
+        return 0;
+    one_pc_bind(s);
+    to.sin_addr.s_addr = ip;
+    buf = stamp_sender(buf, n, copy);
+    *r = osendto(s, buf, n, flags, (const struct sockaddr *)&to, sizeof to);
+    DWORD err = GetLastError();
+    wl_link_peer_sent(pc, &to, (SOCKET)s, buf, *r);
+    SetLastError(err);
+    return 1;
+}
+
+// Several cabinets on one PC (wl_link_one_pc): a game's socket on its cabinet's 127.0.0.<k> cannot
+// reach the network (the shop's server, ArcServer). What it sends there leaves by a socket of its
+// own on any address (one per game socket), and what comes back to that one is handed to the game's
+// socket by a thread, from this PC's 127.0.0.1 and that socket's port; the game's recvfrom
+// (link.cpp, wl_system_one_pc_from) shows it as the server's. A test mode's limits: the relays (16 at
+// most) are never freed, their sockets never closed, each keeps a thread waiting; past 16 game
+// sockets the game no longer reaches the network
+struct OnePcRelay
+{
+    UINT_PTR game;
+    SOCKET out;
+    struct sockaddr_in gameAt; // the game's socket, 127.0.0.<k>:port
+    unsigned short outPort;    // network order
+    volatile LONG server;      // the last answer's address and port
+    volatile LONG serverPort;
+};
+#define ONE_PC_RELAYS 16
+static OnePcRelay g_relays[ONE_PC_RELAYS];
+static volatile LONG g_relayCount;
+static CRITICAL_SECTION g_relayLock;
+static INIT_ONCE g_relayOnce = INIT_ONCE_STATIC_INIT;
+
+static BOOL CALLBACK relay_init(PINIT_ONCE, PVOID, PVOID *)
+{
+    InitializeCriticalSection(&g_relayLock);
+    return TRUE;
+}
+
+static DWORD WINAPI relay_thread(LPVOID arg)
+{
+    OnePcRelay *r = (OnePcRelay *)arg;
+    static char buf[ONE_PC_RELAYS][65536];
+    char *data = buf[r - g_relays];
+    for (;;)
+    {
+        struct sockaddr_in from = {};
+        int len = sizeof from;
+        int n = recvfrom(r->out, data, 65536, 0, (struct sockaddr *)&from, &len);
+        if (n < 0)
+        {
+            if (WSAGetLastError() == WSAECONNRESET) // an ICMP unreachable: the next one
+                continue;
+            wl_log("link: the cabinet's way to the network (socket %Iu) closed (error %d)", (ULONG_PTR)r->game, WSAGetLastError());
+            return 0;
+        }
+        InterlockedExchange(&r->server, (LONG)from.sin_addr.s_addr);
+        InterlockedExchange(&r->serverPort, from.sin_port);
+        osendto(r->out, data, n, 0, (const struct sockaddr *)&r->gameAt, sizeof r->gameAt);
+    }
+}
+
+// The relay of the game's socket s, made the first time; NULL when it is not one (not on 127.x)
+static OnePcRelay *relay_of(UINT_PTR s)
+{
+    struct sockaddr_in at = {};
+    int n = sizeof at;
+    if (!ogetsockname || ogetsockname(s, (struct sockaddr *)&at, &n) || ((const unsigned char *)&at.sin_addr)[0] != 127 || !at.sin_port)
+        return NULL;
+    InitOnceExecuteOnce(&g_relayOnce, relay_init, NULL, NULL);
+    EnterCriticalSection(&g_relayLock);
+    OnePcRelay *r = NULL;
+    for (LONG i = 0; i < g_relayCount && !r; i++)
+        if (g_relays[i].game == s && g_relays[i].gameAt.sin_port == at.sin_port)
+            r = &g_relays[i];
+    if (!r && g_relayCount < ONE_PC_RELAYS)
+    {
+        SOCKET out = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+        struct sockaddr_in any = {};
+        any.sin_family = AF_INET;
+        int m = sizeof any;
+        BOOL on = TRUE;
+        setsockopt(out, SOL_SOCKET, SO_BROADCAST, (const char *)&on, sizeof on);
+        if (out != INVALID_SOCKET && !obind(out, (const struct sockaddr *)&any, sizeof any) && !ogetsockname(out, (struct sockaddr *)&any, &m))
+        {
+            r = &g_relays[g_relayCount];
+            r->game = s;
+            r->out = out;
+            r->gameAt = at;
+            r->outPort = any.sin_port;
+            InterlockedIncrement(&g_relayCount);
+            CloseHandle(CreateThread(NULL, 0, relay_thread, r, 0, NULL));
+            char t[32];
+            wl_log("link: the game's socket on %s reaches the network by port %u (cabinets on one PC)",
+                   sockaddr_text((const struct sockaddr *)&at, sizeof at, t, sizeof t), ntohs(any.sin_port));
+        }
+        else if (out != INVALID_SOCKET)
+            closesocket(out);
+    }
+    LeaveCriticalSection(&g_relayLock);
+    return r;
+}
+
+// The game's datagram to a's address: through its relay when its socket is on a cabinet's 127.0.0.<k>
+// of one PC and the address is not on the loopback
+static int out_sendto(UINT_PTR s, const char *buf, int n, int flags, const struct sockaddr *a, int len, int game)
+{
+    if (g_lanPeers && wl_link_one_pc() && a && len >= 8 && ((const unsigned short *)a)[0] == 2 /* AF_INET */ &&
+        ((const unsigned char *)a)[4] != 127 && game)
+        if (OnePcRelay *r = relay_of(s))
+            return osendto(r->out, buf, n, flags, a, len);
+    return osendto(s, buf, n, flags, a, len);
+}
+
+int wl_system_one_pc_from(struct sockaddr_in *from)
+{
+    if (((const unsigned char *)&from->sin_addr)[0] != 127)
+        return 0;
+    for (LONG i = 0; i < g_relayCount; i++)
+        if (g_relays[i].outPort == from->sin_port && g_relays[i].server)
+        {
+            from->sin_addr.s_addr = (ULONG)g_relays[i].server;
+            from->sin_port = (unsigned short)g_relays[i].serverPort;
+            return 1;
+        }
+    return 0;
+}
+
 static int WINAPI hsendto(UINT_PTR s, const char *buf, int n, int flags, const struct sockaddr *a, int len)
 {
     static volatile LONG logged;
@@ -1992,7 +2328,7 @@ static int WINAPI hsendto(UINT_PTR s, const char *buf, int n, int flags, const s
         unsigned char local[16];
         len = len > 16 ? 16 : len;
         memcpy(local, a, len);
-        local[4] = 127, local[5] = 0, local[6] = 0, local[7] = 1;
+        *(ULONG *)(local + 4) = wl_link_local(); // 127.0.0.1 (a cabinet's own on one PC of several)
         static volatile LONG told;
         if (InterlockedIncrement(&told) == 1)
         {
@@ -2001,6 +2337,12 @@ static int WINAPI hsendto(UINT_PTR s, const char *buf, int n, int flags, const s
                    where_of(WL_CALLER, where, sizeof where));
         }
         return osendto(s, buf, n, flags, (const struct sockaddr *)local, len);
+    }
+    if (g_lanPeers && a && len >= 8 && ((const unsigned short *)a)[0] == 2 /* AF_INET */ && !wl_busy() && !wl_is_system_caller(WL_CALLER))
+    {
+        int r;
+        if (peers_sendto(s, buf, n, flags, a, len, &r))
+            return r;
     }
     if (g_broadcastTarget && a && len >= 8 && ((const unsigned short *)a)[0] == 2 /* AF_INET */ && b[7] == 255 && !wl_busy() &&
         !wl_is_system_caller(WL_CALLER))
@@ -2020,7 +2362,8 @@ static int WINAPI hsendto(UINT_PTR s, const char *buf, int n, int flags, const s
                 wl_log("sendto %s: to %s instead, the shop's server [%s]", sockaddr_text(a, len, t, sizeof t),
                        sockaddr_text((const struct sockaddr *)to, len, u, sizeof u), where_of(WL_CALLER, where, sizeof where));
             }
-            return osendto(s, buf, n, flags, (const struct sockaddr *)to, len);
+            wl_link_server_used((const struct sockaddr *)to, len);
+            return out_sendto(s, buf, n, flags, (const struct sockaddr *)to, len, 1);
         }
     }
     if (g_cabinetNet && a && len >= 8 && ((const unsigned short *)a)[0] == 2 /* AF_INET */ && (b[4] << 16 | b[5] << 8 | b[6]) == g_cabinetNet)
@@ -2041,7 +2384,9 @@ static int WINAPI hsendto(UINT_PTR s, const char *buf, int n, int flags, const s
     }
     if (!wl_busy() && !wl_is_system_caller(WL_CALLER) && lan_refused(a, len, "sendto", WL_CALLER))
         return -1;
-    int r = osendto(s, buf, n, flags, a, len);
+    if (g_lanPeers)
+        wl_link_server_used(a, len);
+    int r = out_sendto(s, buf, n, flags, a, len, !wl_busy() && !wl_is_system_caller(WL_CALLER));
     DWORD err = GetLastError();
     if (!wl_busy() && !wl_is_system_caller(WL_CALLER) && InterlockedIncrement(&logged) <= 30)
     {
@@ -2356,6 +2701,8 @@ static WlHook g_hooks[] = {
     WL_HOOK(L"advapi32.dll", RegCloseKey),
     WL_HOOK(L"advapi32.dll", RegQueryValueExA),
     WL_HOOK(L"advapi32.dll", RegQueryValueExW),
+    WL_HOOK(L"advapi32.dll", RegGetValueA),
+    WL_HOOK(L"advapi32.dll", RegGetValueW),
     WL_HOOK(L"advapi32.dll", RegSetValueExA),
     WL_HOOK(L"advapi32.dll", RegSetValueExW),
     WL_HOOK(L"advapi32.dll", RegEnumValueA),

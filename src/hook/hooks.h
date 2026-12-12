@@ -184,6 +184,14 @@ void wl_system_loopback_broadcast(int on);
 // The game's broadcasts sent to the address target gives (network order, 0 for none), the same port:
 // a shop's server found by broadcast, on the user's server
 void wl_system_broadcast_to(unsigned long (*target)(void));
+// The other cabinets of [Game.<name>] LINK reachable by the game's own sockets (link.cpp's
+// wl_link_settings_peers: Initial D 6 to 8): a datagram to a cabinet's address (the game's or its
+// PC's) goes to its PC, the port as it is; a broadcast goes to each of the others' PCs too (besides
+// broadcast_to's server); a bind on the cabinet's own address is on any of this PC's
+void wl_system_lan_peers(int on);
+// Several cabinets on one PC: a datagram's sender 127.0.0.1:<port> that is the way to the network of
+// one of the game's sockets made the server's that answered there; 1 when it was
+int wl_system_one_pc_from(struct sockaddr_in *from);
 // A port the game dials (UDP or TCP) taken to another on the same address, for a game whose servers
 // share another game's ports on the title host (Initial D 7 on Initial D 8's, opened already)
 void wl_system_port_map(unsigned short from, unsigned short to);
@@ -193,6 +201,7 @@ void wl_system_allow_address(unsigned long ip, const char *why);
 // A test of the addresses the game may reach besides those, asked when one is first refused
 void wl_system_allow_check(int (*check)(unsigned long ip));
 int wl_system_address_allowed(unsigned long ip); // wl_system_allow_address's, or the check's
+int wl_system_is_server(unsigned long ip);        // the shop's server (broadcast_to's, or an allowed address), even on a PC of LINK
 // The game's WinHTTP connections let out (the game online on a server the user named)
 void wl_system_allow_winhttp(const char *why);
 // A UDP socket's connect that only asks for its card (Wangan Midnight's to 8.8.8.8:0), made by the

@@ -300,6 +300,49 @@ static void record_write(HANDLE file, unsigned char *r, DWORD at)
 static const unsigned char g_creditDefault[RECORD] = {0, 0, 0, 0, 0, 0, 0, 0, 0x00, 0x01, 0x00, 0x01, 0x01, 0x00, 0x01, 0x01,
                                                       0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x01, 0x00};
 
+// Initial D 6 to 8's own settings record at 0x1000 (0x74 bytes, a CRC32 of its other bytes, its copy
+// right after, its game id twice at +4): its test menu's shop battle settings, +0x2B the SEAT NUMBER,
+// +0x32 and +0x37 the pair (2 and 1: pair A; 0 and 0 a cabinet alone, pair Z, which never looks for
+// its twin seat). Linked (LINK), cabinets 1 and 2 are seats 1 and 2 of pair A, as an Initial D 8 set
+// by hand in its test menu (a third cabinet keeps its own settings). Without LINK, pair A with seat 1
+// or 2 (what LINK writes; one set by hand in the test menu looks the same) is a cabinet alone again
+// (pair Z, seat 0, as the game writes it): without LINK, no twin seat can be reached. Written only once
+// the game has written its record (its first start): linked, the pair is then the next start's
+#define ID_SETTINGS 0x1000
+#define ID_SETTINGS_SIZE 0x74
+
+static void eeprom_pair(HANDLE file)
+{
+    int k = wl_link_count() > 0 ? wl_link_cabinet() : 0;
+    if (k < 0 || k > 2 || strncmp(g_game->name, "initiald", 8))
+        return;
+    unsigned char r[ID_SETTINGS_SIZE];
+    OVERLAPPED ov;
+    memset(&ov, 0, sizeof ov);
+    ov.Offset = ID_SETTINGS;
+    DWORD done = 0;
+    if (!ReadFile(file, r, sizeof r, &done, &ov) || done != sizeof r || *(const unsigned *)r != wl_crc32(r + 4, sizeof r - 4) ||
+        memcmp(r + 4, "SB", 2) || memcmp(r + 4, r + 8, 4))
+        return;
+    int pairA = r[0x32] == 2 && r[0x37] == 1;
+    if (k ? pairA && r[0x2B] == k : !pairA || r[0x2B] > 2)
+        return; // as it should be; alone, another pair or seat (set by hand) left as it is
+    r[0x2B] = (unsigned char)k;
+    r[0x32] = k ? 2 : 0;
+    r[0x37] = k ? 1 : 0;
+    *(unsigned *)r = wl_crc32(r + 4, sizeof r - 4);
+    for (DWORD copy = ID_SETTINGS; copy <= ID_SETTINGS + ID_SETTINGS_SIZE; copy += ID_SETTINGS_SIZE)
+    {
+        memset(&ov, 0, sizeof ov);
+        ov.Offset = copy;
+        WriteFile(file, r, sizeof r, &done, &ov);
+    }
+    if (k)
+        wl_log("eeprom: shop battle settings: pair A, SEAT NUMBER %d (cabinet %d of LINK)", k, k);
+    else
+        wl_log("eeprom: shop battle settings: a cabinet alone again (pair Z), as before LINK");
+}
+
 static void eeprom_system(HANDLE file)
 {
     unsigned char r[RECORD];
@@ -311,6 +354,27 @@ static void eeprom_system(HANDLE file)
         record_write(file, r, 0);
         wl_log("eeprom: AM_SYSDATA_STATIC written (region export, serial AAMN-01A00000001)");
     }
+    // Linked cabinets (LINK, Initial D's shop battle): each its own main board serial, AAMN-01A0000000<k>
+    // for cabinet k. The games tell the cabinets of the shop apart by it (Initial D 8's WatchReport
+    // carries it): with the same made-up one everywhere, the twin seat is never found (timeout(pair))
+    if (wl_link_count() > 0 && wl_link_cabinet() >= 1 && wl_link_cabinet() <= 9 && !memcmp(r + 0x0F, "AAMN-01A0000000", 15))
+    {
+        char own = (char)('0' + wl_link_cabinet());
+        if (r[0x0F + 15] != own)
+        {
+            r[0x0F + 15] = (unsigned char)own;
+            record_write(file, r, 0);
+            wl_log("eeprom: main board serial AAMN-01A0000000%c, cabinet %d of LINK", own, wl_link_cabinet());
+        }
+    }
+    // Not linked any more: the made-up serial of a cabinet alone again (a cabinet's number left by LINK)
+    else if (wl_link_count() <= 0 && !memcmp(r + 0x0F, "AAMN-01A0000000", 15) && r[0x0F + 15] >= '2' && r[0x0F + 15] <= '9')
+    {
+        r[0x0F + 15] = '1';
+        record_write(file, r, 0);
+        wl_log("eeprom: main board serial AAMN-01A00000001 again (no LINK)");
+    }
+    eeprom_pair(file);
     if (!g_game->freePlayOption)
         return;
     int free = wl_game_option_bool("FREE_PLAY");
@@ -1260,8 +1324,15 @@ static int pcp_answer(const char *request, char *response, size_t size)
     command[n] = 0;
     char value[256];
     wl_pcp_value(request, command, value, sizeof value);
+    // Initial D 7 and 8 started by the launcher: its handover below, the game started again with the
+    // same settings (--set LINK and CABINET, the write folder); the helper's launch had the log alone.
+    // Initial D 6 keeps the helper's (relaunch_after_exit), the one its test menu was tried with
+    // (id6 -t): the launcher's way is not tried with it yet, nor its link's options kept across
+    wchar_t agent[4] = L"";
+    int byLauncher = !GetEnvironmentVariableW(L"WINDOWSLOADER_AGENT", agent, 4) || wcscmp(agent, L"1");
     if (!strcmp(command, "mxmaster.foreground.next") && value[0] >= '0' && value[0] <= '9' &&
-        (!strcmp(g_game->name, "initiald8") || !strcmp(g_game->name, "initiald7") || !strcmp(g_game->name, "initiald6")))
+        (!strcmp(g_game->name, "initiald8") || !strcmp(g_game->name, "initiald7") || !strcmp(g_game->name, "initiald6")) &&
+        !(byLauncher && strcmp(g_game->name, "initiald6")))
         relaunch_after_exit(atoi(value));
     // The program the cabinet runs next, the game then ending itself: Initial D 7 sends
     // "mxmaster.foreground.next=3" both when Test is held in the game and at its test mode's EXIT,
@@ -2800,6 +2871,71 @@ static void kod_settings(void)
            k == 1 ? " (it leads the race)" : "");
 }
 
+// Initial D 6, 7 and 8's battle in the shop ([Game.initiald6/7/8] LINK and CABINET, link.h): each
+// cabinet its own card, 192.168.1.(10 + k) and a MAC address ending 08 + k - 1 (cabinet 1 keeps the
+// card it has alone, 192.168.1.11), translated to LINK's PCs both ways. The game finds the shop's
+// server box by a broadcast on 192.168.37.255 (STORE_SERVER_PORT + 10: 51457 for Initial D 8) and its
+// twin seat (the pair link) on that broadcast too: it goes to the server (TITLE_HOST) and to each
+// other cabinet's PC, the port as it is. Its sockets stay system.cpp's (the server's ports mapped,
+// allnet.cpp's routes): only LINK's PCs are let in (wl_link_settings_peers). The cabinet's number is
+// its test menu's SEAT NUMBER, which the game keeps in its backup: set to CABINET (eeprom_pair).
+static void id_link_settings(void)
+{
+    int n = wl_link_settings_peers(GetModuleHandleW(NULL), "192.168.1", 11);
+    if (!n)
+    {
+        wl_log("%s: no LINK: the cabinet plays alone, off the local network (192.168.1.11)", g_game->name);
+        return;
+    }
+    int k = wl_link_cabinet();
+    unsigned char mac[6] = {0x00, 0xD0, 0xF1, 0x01, 0x02, (unsigned char)(0x08 + k - 1)};
+    wl_netenv_fake(0xC0A8010Au + (unsigned)k, 0xC0A80101, mac);
+    snprintf(g_linkAddress, sizeof g_linkAddress, "ip_address=192.168.1.%d", 10 + k);
+    char pcs[200];
+    int at = 0;
+    for (int i = 1; i <= n && at < (int)sizeof pcs - 24; i++)
+    {
+        char t[20];
+        ULONG ip = wl_link_ip(i);
+        at += snprintf(pcs + at, sizeof pcs - at, "%s%d=%s", i > 1 ? ", " : "", i, ip ? wl_ip_text(ip, t, sizeof t) : "?");
+    }
+    wl_log("%s: shop battle, cabinet %d of %d (%s): its card 192.168.1.%d, MAC 00:D0:F1:01:02:%02X",
+           g_game->name, k, n, pcs, 10 + k, mac[5]);
+    // The game's own address, which it puts in its pair packets and its twin seat sends to directly
+    // (the pair is not recognised otherwise: "Connect to the pair cabinet"): the card of
+    // GetAdaptersInfo in 192.168.37.0, the shop's network (and eax, edi; cmp eax, 0xC0A82500: Initial
+    // D 8 +0x3b9714, 7 +0x36d644, 6 +0x34d7b4), 0.0.0.0 without one. Linked, the card is 192.168.1.(10 + k):
+    // that network taken in its place
+    static const unsigned char shop[7] = {0x23, 0xC7, 0x3D, 0x00, 0x25, 0xA8, 0xC0}, link[7] = {0x23, 0xC7, 0x3D, 0x00, 0x01, 0xA8, 0xC0};
+    // Looked for in the exe's executable sections, each bounded by the image's size (a dumped exe's
+    // header may give a SizeOfCode past what is mapped)
+    unsigned char *base = (unsigned char *)GetModuleHandleW(NULL), *check = NULL;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + ((IMAGE_DOS_HEADER *)base)->e_lfanew);
+    DWORD image = nt->OptionalHeader.SizeOfImage;
+    IMAGE_SECTION_HEADER *sec = IMAGE_FIRST_SECTION(nt);
+    for (WORD i = 0; i < nt->FileHeader.NumberOfSections && !check; i++, sec++)
+    {
+        if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) || sec->VirtualAddress >= image)
+            continue;
+        DWORD size = sec->Misc.VirtualSize ? sec->Misc.VirtualSize : sec->SizeOfRawData;
+        if (size > image - sec->VirtualAddress)
+            size = image - sec->VirtualAddress;
+        if (size < sizeof shop)
+            continue;
+        unsigned char *p = base + sec->VirtualAddress, *end = p + size - sizeof shop;
+        for (; p <= end; p++)
+            if (*p == 0x23 && !memcmp(p, shop, sizeof shop))
+            {
+                check = p;
+                break;
+            }
+    }
+    if (check)
+        wl_patch_code(check, shop, link, sizeof shop, "its own address looked for in LINK's 192.168.1.0, not the shop's 192.168.37.0");
+    else
+        wl_log("%s: the check of its own address (192.168.37.0) not found: its twin seat may not reach it", g_game->name);
+}
+
 static const RingGame g_games[] = {
     {{L"id6_dump_.exe", L"InitialD6_GLW_RE_SBUU.exe"}, NULL, NULL, "initiald6", "Initial D Arcade Stage 6 AA", "SBUU",
      L"SBUU_Table.dat", "AAL", "NEC", "RingEdge", 1, "COM4", NULL, g_id6Inputs, ID6_COUNT, g_id6Switches, COUNT(g_id6Switches), 0, 1, NULL, 2},
@@ -2918,6 +3054,8 @@ int wl_game_ringedge(const wchar_t *exePath, const char **name, const char **tit
         wl_allnet_allow_artemis();
         // Store box + title: both on TITLE_HOST (ArcServer.Id8 answers UDP 51457, ALL.Net on :80)
         wl_system_broadcast_to(wl_allnet_artemis_ip);
+        // The shop's battle with the other cabinets of LINK, once the options are read (its card then)
+        wl_game_on_settings(id_link_settings);
         if (id7)
         {
             // Initial D 7's servers on Initial D 8's ports of the title host (open already; ArcServer
