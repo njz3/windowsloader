@@ -173,7 +173,7 @@ static const WlGameOption g_idzOptions[] = {
 };
 
 // Initial D THE ARCADE's: the game's language, its cabinet (the DIP switches), its server, its card,
-// its motor's effects and its IndRun.dll's patches
+// its motor's effects and, as a fallback, its IndRun.dll's patches
 static const WlOptionChoice g_idacCultures[] = {
     {"JA", WL_N("Japonais")},
     {"EN", WL_N("Anglais")},
@@ -232,9 +232,9 @@ static const WlGameOption g_idacOptions[] = {
     {"FFB_CENTERING", WL_N("Rappel au centre"),
      WL_N("Avec l'amortissement, le volant ramené au centre comme sur une borne, en %. 0 : pas de rappel. Pris au prochain lancement."),
      WL_OPTION_INT, NULL, 0, 400, "100", 1, NULL},
-    {"INDRUN_PATCH", WL_N("Patchs d'IndRun.dll (fichier spike)"),
-     WL_N("Le fichier de patchs de segatools pour ta version (indrun-321.txt...). Vide : le premier indrun*.txt du dossier AMDaemon. "
-          "Pris au prochain lancement."),
+    {"INDRUN_PATCH", WL_N("Patchs d'IndRun.dll (repli)"),
+     WL_N("Seulement si ta version ne passe pas sans patchs : le fichier de patchs de segatools (indrun-321.txt...), "
+          "dans le dossier AMDaemon ou avec son chemin complet. Vide : aucun patch. Pris au prochain lancement."),
      WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL},
 };
 // codemasters.cpp's

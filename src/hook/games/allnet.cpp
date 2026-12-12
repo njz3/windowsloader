@@ -1407,9 +1407,12 @@ static int aime_answer(const unsigned char *q, unsigned char *a)
     case 0x11: // FeliCa lookup (extended)
         length = 0x140;
         break;
+    case 0x13: // the extended log (amdaemon of Initial D THE ARCADE 3.21): 20 results, then 12 bytes;
+        length = 0x40; // the header alone made amdaemon call the Aime server offline, and the game went offline
+        break;
     case 0x66: // goodbye
         return 0;
-    default: // 07 and 09 logs, 13 the extended one, 64 hello: the header only
+    default: // 07 and 09 logs, 64 hello: the header only
         break;
     }
     memset(a, 0, length);
@@ -1419,6 +1422,8 @@ static int aime_answer(const unsigned char *q, unsigned char *a)
     a[6] = (unsigned char)length, a[7] = (unsigned char)(length >> 8);
     a[8] = 1;                       // status: done
     memcpy(a + 10, q + 10, 6 + 4 + 12); // the game, the shop, the keychip
+    if (cmd == 0x13)
+        memset(a + 0x20, 1, 20); // each log: taken
     int forwarded = 0;
     if (cmd == 0x01 || cmd == 0x02 || cmd == 0x04 || cmd == 0x05 || cmd == 0x0F || cmd == 0x11)
     {
@@ -1906,6 +1911,14 @@ void wl_allnet_game_names(void)
     int ghn = wl_patch_iat(exe, "WS2_32.dll", (const char *)(ULONG_PTR)52, (void *)allnet_gethostbyname, (void **)&ogethostbyname) ||
               wl_patch_iat(exe, "WS2_32.dll", "gethostbyname", (void *)allnet_gethostbyname, (void **)&ogethostbyname);
     wl_log("allnet: the game's own name lookups taken: getaddrinfo %d, GetAddrInfoW %d, gethostbyname %d", gai, gaiw, ghn);
+}
+
+// In the game (Initial D THE ARCADE): the shop's router its own lookup finds (tenporouter.loc), a
+// cabinet's: 10.x.x.254, as its PC checks want it (2.10 and later)
+void wl_allnet_game_router(unsigned router)
+{
+    snprintf(g_router, sizeof g_router, "%u.%u.%u.%u", router >> 24, router >> 16 & 0xFF, router >> 8 & 0xFF, router & 0xFF);
+    wl_log("allnet: the game's shop router (tenporouter.loc) at %s", g_router);
 }
 
 void wl_allnet_start(unsigned gateway)
