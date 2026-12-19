@@ -79,8 +79,10 @@
 #include "lang.h"
 #include "outputs.h"
 #include "link.h"
+#include "rawthrills_ffb.h"
 #include "log.h"
 #include "rtprofiles.h"
+#include "settings.h"
 #include "vdev.h"
 #include "vscreen.h"
 #include "wlshared.h"
@@ -200,7 +202,9 @@ static void force(double f)
         if (f != 0 && told++ < 5)
             wl_log("rawthrills: %s: the wheel's force %.3f (> 0 to the left)", g_title, f);
         last = f;
-        wl_ffb_set(f);
+        // the physics force feedback on: played by its thread, with its effects
+        if (!wl_rtffb_game_force(f))
+            wl_ffb_set(f);
     }
 }
 
@@ -573,6 +577,104 @@ static unsigned char __cdecl motor_force(float f)
     force(f);
     unsigned char b = (unsigned char)((f < 0 ? -f : f) * 127.0f) & 0x7F;
     return f < 0 ? (unsigned char)(b | 0x80) : b;
+}
+
+// ------------------------------------------------------------------------------
+// The lamps of The Fast and the Furious, its Drift and SuperCars, named in the menu as their Lamp
+// Test menus name them, sent to the outputs: RawLamps and lamp0.. in the menu's order, each lamp's
+// own name beside (LampView1..., NOTES.md "Name the outputs"). SuperCars' lights have a brightness:
+// brightView1... 0-255, their LampView1... 1 from half of it on, as Super Bikes 2's
+// ------------------------------------------------------------------------------
+
+struct RtLamp
+{
+    unsigned bit;       // the game's bit
+    const char *lamp;   // its own output (LampStart)
+    const char *bright; // its brightness's (brightStart), NULL without one
+    const char *name;   // the menu's (WL_N)
+};
+
+static const RtLamp *g_lamps;
+static int g_lampCount, g_lampLit[32], g_lampBright[32];
+static unsigned g_lampsSent = ~0u;
+
+static void lamps_declare(const RtLamp *lamps, int count, const char *board)
+{
+    static const char *names[32], *own[32];
+    g_lamps = lamps;
+    for (int i = 0; i < count; i++)
+        names[i] = wl_tr(lamps[i].name);
+    wl_outputs_name_lamps(board, names, count);
+    // On or off only: the lamp's own name is lamp<n>'s value. With a brightness: values of their own
+    for (int i = 0; i < count; i++)
+        own[i] = lamps[i].bright ? NULL : lamps[i].lamp;
+    wl_outputs_lamp_outputs(own, count);
+    for (int i = 0; i < count; i++)
+        g_lampLit[i] = lamps[i].bright ? wl_outputs_declare_value(lamps[i].lamp, "bit (0/1)", names[i]) : -1;
+    for (int i = 0; i < count; i++)
+        g_lampBright[i] = lamps[i].bright ? wl_outputs_declare_value(lamps[i].bright, wl_tr("intensité (0-255)"), names[i]) : -1;
+    g_lampCount = count; // lamps_set sends them from now on
+}
+
+// The game's lamp bits (mask), each lamp's brightness 0-255 (NULL: on or off)
+static void lamps_set(unsigned mask, const int *bright)
+{
+    unsigned bits = 0;
+    for (int i = 0; i < g_lampCount; i++)
+    {
+        int level = (mask & g_lamps[i].bit) ? (bright ? bright[i] : 255) : 0;
+        if (level > 0)
+            bits |= 1u << i;
+        if (g_lampBright[i] >= 0)
+            wl_outputs_value(g_lampBright[i], level);
+        if (g_lampLit[i] >= 0)
+            wl_outputs_value(g_lampLit[i], level >= 128);
+    }
+    if (bits != g_lampsSent)
+    {
+        g_lampsSent = bits;
+        wl_outputs_lamps(bits, g_lampCount);
+    }
+}
+
+// The Fast and the Furious: its board's lamp byte (+0x86760, cdecl, sent to the JAMMA USB board,
+// absent here). Its Lamp Test: 1 0x80, 2 0x40, 3 0x20 (the view buttons 1 to 3), Tunes 0x08, Start 0x10
+static const Site FNF_LAMPS = {0x486760, {0x51, 0xa1, 0x28, 0x6b, 0x5b, 0x03, 0x85, 0xc0}, 8};
+static const RtLamp FNF_LAMP_LIST[] = {{0x80, "LampView1", NULL, WL_N("Lampe 1 (1 Lamp)")},
+                                       {0x40, "LampView2", NULL, WL_N("Lampe 2 (2 Lamp)")},
+                                       {0x20, "LampView3", NULL, WL_N("Lampe 3 (3 Lamp)")},
+                                       {0x08, "LampTunes", NULL, WL_N("Lampe TUNES (Tunes Lamp)")},
+                                       {0x10, "LampStart", NULL, WL_N("Lampe START (Start Lamp)")}};
+// Drift: the same (+0xd9d40), the byte kept at 0x45b86be. Its Lamp Test: View1 0x80, View2 0x40,
+// View3 0x20, Start 0x08, Music 0x10
+static const Site DRIFT_LAMPS = {0x4d9d40, {0x8b, 0x0d, 0xb8, 0x86, 0x5b, 0x04, 0x8a, 0x44, 0x24, 0x04}, 10};
+static const RtLamp DRIFT_LAMP_LIST[] = {{0x80, "LampView1", NULL, WL_N("Lampe VIEW1 (View1 Lamp)")},
+                                         {0x40, "LampView2", NULL, WL_N("Lampe VIEW2 (View2 Lamp)")},
+                                         {0x20, "LampView3", NULL, WL_N("Lampe VIEW3 (View3 Lamp)")},
+                                         {0x08, "LampStart", NULL, WL_N("Lampe START (Start Lamp)")},
+                                         {0x10, "LampTunes", NULL, WL_N("Lampe MUSIC (Music Lamp)")}};
+
+static void __cdecl jamma_lamps(unsigned char mask)
+{
+    if (g_jamma == &g_drift)
+        *(volatile unsigned char *)at(0x45b86be) = mask;
+    lamps_set(mask, NULL);
+}
+
+static void jamma_lamps_install(void)
+{
+    const int drift = g_jamma == &g_drift;
+    const Site *site = drift ? &DRIFT_LAMPS : &FNF_LAMPS;
+    if (!site_ok(site))
+    {
+        wl_log("rawthrills: %s: unexpected code at 0x%x (its lamps): not sent", g_title, site->va);
+        return;
+    }
+    redirect(site->va, (void *)jamma_lamps, "board's lamps (to the outputs)");
+    if (drift)
+        lamps_declare(DRIFT_LAMP_LIST, 5, WL_N("la carte JAMMA USB (lampes)"));
+    else
+        lamps_declare(FNF_LAMP_LIST, 5, WL_N("la carte JAMMA USB (lampes)"));
 }
 
 // ------------------------------------------------------------------------------
@@ -1259,6 +1361,55 @@ static const Site SC_FFB = {0x402cf0, {0x83, 0xec, 0x08, 0x83, 0x3d, 0xc4, 0x0a,
 
 typedef unsigned(__cdecl *SetControlFn)(unsigned code, unsigned value);
 
+// Its lights (its Lamp Test, as Super Bikes 2's): SetControl 0x10048 a mask of 16 lights, 0x1004a a
+// light's brightness (its number << 16 | 0..0xFFF; a light never given one counts lit). Its Lamp
+// Test: Start 0x1, Keypad 0x2, View1 0x4, View2 0x8, View3 0x10, Music 0x20, Top Speaker 0x40, Top
+// 0x80-0x200 (3), Leader 0x400, Seat 0x800, Seatback 0x1000, Pedestal 0x2000-0x8000 (3)
+static const RtLamp SC_LAMP_LIST[] = {
+    {0x4, "LampView1", "brightView1", WL_N("Lumière VIEW1 (View1 Light)")},
+    {0x8, "LampView2", "brightView2", WL_N("Lumière VIEW2 (View2 Light)")},
+    {0x10, "LampView3", "brightView3", WL_N("Lumière VIEW3 (View3 Light)")},
+    {0x1, "LampStart", "brightStart", WL_N("Lumière START (Start Light)")},
+    {0x20, "LampTunes", "brightTunes", WL_N("Lumière MUSIC (Music Light)")},
+    {0x80, "LampTop1", "brightTop1", WL_N("Lumière du haut 1 (Top Lights)")},
+    {0x100, "LampTop2", "brightTop2", WL_N("Lumière du haut 2 (Top Lights)")},
+    {0x200, "LampTop3", "brightTop3", WL_N("Lumière du haut 3 (Top Lights)")},
+    {0x400, "LampLeader", "brightLeader", WL_N("Lumière Leader (Leader Light)")},
+    {0x800, "LampSeat", "brightSeat", WL_N("Lumières du siège (Seat Lights)")},
+    {0x2000, "LampPedestal1", "brightPedestal1", WL_N("Socle 1 (Pedestal Lights)")},
+    {0x4000, "LampPedestal2", "brightPedestal2", WL_N("Socle 2 (Pedestal Lights)")},
+    {0x8000, "LampPedestal3", "brightPedestal3", WL_N("Socle 3 (Pedestal Lights)")},
+    {0x40, "LampTopSpeaker", "brightTopSpeaker", WL_N("Haut-parleur du haut (Top Speaker Lights)")},
+    {0x2, "LampKeypad", "brightKeypad", WL_N("Clavier (Keypad Light)")},
+    {0x1000, "LampSeatback", "brightSeatback", WL_N("Dossier (Seatback Lights)")}};
+static volatile LONG g_scLightMask, g_scBright[16];
+static volatile LONG g_scBrightKnown; // the lights given a brightness
+
+static unsigned(__cdecl *oScSet)(unsigned, unsigned);
+static unsigned __cdecl sc_set_control(unsigned code, unsigned value)
+{
+    if (code == 0x10048 || code == 0x1004a)
+    {
+        if (code == 0x10048)
+            InterlockedExchange(&g_scLightMask, (LONG)(value & 0xffff));
+        else
+        {
+            InterlockedExchange(&g_scBright[(value >> 16) & 15], (LONG)(value & 0xfff));
+            InterlockedOr(&g_scBrightKnown, 1 << ((value >> 16) & 15));
+        }
+        int bright[16];
+        for (int i = 0; i < 16; i++)
+        {
+            int light = 0;
+            while (light < 16 && !(SC_LAMP_LIST[i].bit >> light & 1))
+                light++;
+            bright[i] = (g_scBrightKnown >> light & 1) ? (int)(g_scBright[light] >> 4) : 255;
+        }
+        lamps_set((unsigned)g_scLightMask, bright);
+    }
+    return oScSet(code, value);
+}
+
 // The force board's force (cdecl, -1..1, > 0 pushing left)
 static void __cdecl sc_force(float f)
 {
@@ -1335,6 +1486,115 @@ static DWORD WINAPI sc_thread(void *)
     }
 }
 
+// Its picture: 1360x768 (0x730F24, its -res1 to -res5760 arguments' choice; its 2D laid out in
+// those pixels), drawn in the top left corner of a 1920x1080 device in its -stretch mode (+0xabc2e;
+// 3x as wide with its triple screen flag) and presented from there (+0xac7a2, a source rectangle of
+// 1360x768). [Display] WIDTH x HEIGHT: its device made at its picture's size (the copy of 0x730F24
+// in its display's +0x744, +0x748), then that drawn larger by d3d8to9 (wl_d3d8_render_scale)
+static const Site SC_PICTURE_SIZE = {0x730f24, {0x50, 0x05, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00}, 8};
+static const Site SC_STRETCH_W = {0x4abc33, {0xf7, 0xd8, 0x1b, 0xc0, 0x25, 0x00, 0x0f, 0x00, 0x00, 0x05, 0x80, 0x07, 0x00, 0x00}, 14};
+static const Site SC_STRETCH_H = {0x4abc46, {0xc7, 0x05, 0x3c, 0x03, 0x78, 0x04, 0x38, 0x04, 0x00, 0x00}, 10};
+
+static int g_scResolution; // its sites found: [Display] WIDTH x HEIGHT taken once the settings are read
+
+// Wide screen: [Display] ASPECT_RATIO 16:9 or 21:9 (the menu's aspect ratio); the size drawn at
+// that shape, [Display] WIDTH x HEIGHT's (the screen's when not set) with its width made the
+// shape's: 16:9, or for 21:9 the size's own when wider than 2.2:1 (3440x1440), else 64:27. 0: not
+// wide, w x h left as they are
+static int rt_wide_size(int *w, int *h)
+{
+    char v[32];
+    wl_settings_get("Display", "ASPECT_RATIO", "ORIGINAL", v, sizeof v);
+    const int aspect = wl_display_aspect_by_name(v);
+    if (aspect != WL_ASPECT_16_9 && aspect != WL_ASPECT_21_9)
+        return 0;
+    if (*w < 320 || *h < 240)
+    {
+        // the screen's mode in pixels (GetSystemMetrics gives a DPI-unaware game the scaled size)
+        DEVMODEW dm = {};
+        dm.dmSize = sizeof(dm);
+        if (EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &dm))
+        {
+            *w = (int)dm.dmPelsWidth;
+            *h = (int)dm.dmPelsHeight;
+        }
+        else
+        {
+            *w = GetSystemMetrics(SM_CXSCREEN);
+            *h = GetSystemMetrics(SM_CYSCREEN);
+        }
+    }
+    if (*h < 240)
+        return 0;
+    if (aspect == WL_ASPECT_16_9 ? abs(*w * 9 - *h * 16) * 100 > *h * 16 : *w * 10 < *h * 22)
+        *w = (int)((double)*h * (aspect == WL_ASPECT_16_9 ? 16.0 / 9.0 : 64.0 / 27.0) / 2 + 0.5) * 2;
+    return 1;
+}
+
+// Wide screen's race (d3d8to9_scale.cpp): each game's modes its race is drawn in (its demo's too),
+// found by their values at each screen (attract, track choice, upgrades, race, results): 1 the
+// race, 2 its start and its end (the track shown before the start, the finish), wide in the frames
+// drawing its 3D view
+static int fnf_race(void)
+{
+    // 0 high scores, 4 track choice, 12 loading then the start's countdown, 13 race (from GO), 14 the
+    // finish, 15 continue
+    const int mode = *(volatile int *)0x5ab0ac;
+    return mode == 13 ? 1 : mode == 12 || mode == 14 ? 2 : 0;
+}
+
+static int drift_race(void)
+{
+    // 0 attract, 3 stage choice, 6 and 7 upgrades, 11 loading, 12 race (its countdown too), 13 the
+    // finish, 8 continue
+    const int mode = *(volatile int *)0x59a3d0;
+    return mode == 12 ? 1 : mode == 11 || mode == 13 ? 2 : 0;
+}
+
+static int sc_race(void)
+{
+    // 0 attract, 3 stage choice, 6 upgrades, 12 loading, 13 race (its countdown too), 14 the finish,
+    // 8, 15, 16 results and continue
+    const int mode = *(volatile int *)0x76f1b4;
+    return mode == 13 ? 1 : mode == 12 || mode == 14 ? 2 : 0;
+}
+
+static void sc_resolution(void)
+{
+    const Site *sites[] = {&SC_PICTURE_SIZE, &SC_STRETCH_W, &SC_STRETCH_H};
+    g_scResolution = sites_ok(sites, 3);
+    if (g_scResolution)
+    {
+        wl_display_set_internal_supported(1);
+        wl_display_set_wide_supported(1); // [Display] ASPECT_RATIO 16:9 and 21:9 (rt_wide_size)
+    }
+}
+
+// With the settings read (after the patches): its device at its picture's size, drawn larger
+static void sc_resolution_settings(void)
+{
+    int w = wl_settings_get_int("Display", "WIDTH", 0);
+    int h = wl_settings_get_int("Display", "HEIGHT", 0);
+    const int wide = g_scResolution && rt_wide_size(&w, &h);
+    if (!g_scResolution || w < 320 || h < 240)
+        return;
+    // an argument of its own, " -res..." (not a path that holds it)
+    const char *cmd = GetCommandLineA(), *res = cmd;
+    while ((res = strstr(res, "-res")) != NULL && res > cmd && res[-1] != ' ' && res[-1] != '\t')
+        res += 4;
+    if (res)
+    {
+        wl_log("rawthrills: %s: started with its own -res argument: [Display] WIDTH x HEIGHT not applied", g_title);
+        return;
+    }
+    // mov eax, [esi+0x744]; mov edx, [esi+0x748]; nop; nop; (its mov [0x4780338], eax); mov [0x478033c], edx
+    static const unsigned char width[14] = {0x8b, 0x86, 0x44, 0x07, 0x00, 0x00, 0x8b, 0x96, 0x48, 0x07, 0x00, 0x00, 0x90, 0x90};
+    static const unsigned char height[10] = {0x89, 0x15, 0x3c, 0x03, 0x78, 0x04, 0x90, 0x90, 0x90, 0x90};
+    put(SC_STRETCH_W.va, width, sizeof width, "-stretch device at its picture's size (width)");
+    put(SC_STRETCH_H.va, height, sizeof height, "-stretch device at its picture's size (height)");
+    wl_d3d8_render_scale(1360, 768, w, h, wide ? sc_race : NULL);
+}
+
 static int install_supercars(void)
 {
     const Site *sites[] = {&SC_SET_CONTROL, &SC_INPUT_INIT, &SC_BOARD_ON, &SC_BOARD_SEND, &SC_BASE_PATH, &SC_FFB};
@@ -1346,6 +1606,9 @@ static int install_supercars(void)
     put(SC_BOARD_SEND.va, &ret, 1, "USB board's messages (dropped)");
     put(SC_BASE_PATH.va, RET0, 3, "files' base path (left empty)");
     redirect(SC_FFB.va, (void *)sc_force, "force board's force");
+    sc_resolution();
+    if (wl_hook_code(at(SC_SET_CONTROL.va), (void *)sc_set_control, (void **)&oScSet, "SetControl (its lights, to the outputs)"))
+        lamps_declare(SC_LAMP_LIST, 16, WL_N("la carte H2O USB, SetControl (lumières)"));
     CloseHandle(CreateThread(NULL, 0, sc_thread, NULL, 0, NULL));
     wl_inputs_set_table(g_scInputs, SC_COUNT);
     wl_game_set_boards("Controls on Raw Thrills H2O USB board (the game's SetControl called)",
@@ -2620,6 +2883,17 @@ static int rt_card_held(void)
 
 static void rt_settings(void)
 {
+    wl_rtffb_settings();
+    if (g_family == FAM_SUPERCARS)
+        sc_resolution_settings();
+    // The Fast and the Furious and Drift: their 640x480 drawn at [Display] WIDTH x HEIGHT
+    if (g_family == FAM_JAMMA && (g_jamma == &g_fnf || g_jamma == &g_drift))
+    {
+        int w = wl_settings_get_int("Display", "WIDTH", 0), h = wl_settings_get_int("Display", "HEIGHT", 0);
+        const int wide = rt_wide_size(&w, &h);
+        if (w >= 320 && h >= 240)
+            wl_d3d8_render_scale(640, 480, w, h, !wide ? NULL : g_jamma == &g_fnf ? fnf_race : drift_race);
+    }
     int linked = wl_link_settings(GetModuleHandleW(NULL));
     if (g_family == FAM_DIRTYDRIVIN)
         dd_machine_id(linked);
@@ -2736,6 +3010,12 @@ int wl_game_rawthrills(const wchar_t *exePath, const char **name, const char **t
     case FAM_JAMMA:
     case FAM_NICKTOONS:
         ok = install_jamma(k->jamma, k->family == FAM_NICKTOONS);
+        if (ok && (k->jamma == &g_fnf || k->jamma == &g_drift))
+        {
+            wl_display_set_internal_supported(1); // drawn larger by d3d8to9 (rt_settings)
+            wl_display_set_wide_supported(1);     // [Display] ASPECT_RATIO 16:9 and 21:9 (rt_wide_size)
+            jamma_lamps_install();
+        }
         if (ok && k->jamma == &g_superbikes)
         {
             // as Drift's (+0x4c251, the volume change at the buttons' repeat; its menus: VIEW up,
@@ -2827,6 +3107,9 @@ int wl_game_rawthrills(const wchar_t *exePath, const char **name, const char **t
     else if (k->family != FAM_DIRTYDRIVIN)
         wl_game_use_options("link8");
     wl_game_on_settings(rt_settings);
+    // The Fast and the Furious, Drift, SuperCars: the physics force feedback (rawthrills_ffb.cpp)
+    if (k->jamma == &g_fnf || k->jamma == &g_drift || k->family == FAM_SUPERCARS)
+        wl_rtffb_install(k->jamma == &g_fnf ? RTFFB_FNF : k->jamma == &g_drift ? RTFFB_DRIFT : RTFFB_SUPERCARS, g_exe, g_base);
     // a change of its settings (the link, the machine ID) taken at a reboot of the cabinet: the game started again
     wl_system_reboot_restarts();
     const Site *reboot = k->jamma == &g_fnf ? &FNF_REBOOT : k->jamma == &g_superbikes ? &SB_REBOOT : k->family == FAM_SUPERCARS ? &SC_REBOOT

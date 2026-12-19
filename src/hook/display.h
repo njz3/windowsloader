@@ -52,6 +52,7 @@ enum WlAspect
     WL_ASPECT_16_9_STRETCH,
     WL_ASPECT_4_3_CROP,
     WL_ASPECT_16_9_CROP,
+    WL_ASPECT_21_9, // the games with a wide picture (wl_display_wide_supported): theirs at 21:9
     WL_ASPECT_COUNT
 };
 
@@ -110,6 +111,11 @@ void wl_display_internal(int *width, int *height);
 void wl_display_internal_next(int *width, int *height);
 void wl_display_set_internal(int width, int height);
 void wl_display_set_internal_supported(int supported); // by the game's module
+// The game's module: its picture drawn wider than its shape (its wide screen option, tested up to
+// 21:9), the menu's 21:9 internal resolutions then offered (greyed out for the other games, as
+// linuxloader's ultraWideGame)
+void wl_display_set_wide_supported(int supported);
+int wl_display_wide_supported(void);
 
 // KEEP_ACTIVE (true by default): the game's window never told it lost the activation (WM_ACTIVATEAPP
 // with FALSE not passed on), for the games that pause then (Sega Rally 3, Battle Gear 4)

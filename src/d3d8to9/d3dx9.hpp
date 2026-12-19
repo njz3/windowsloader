@@ -7,6 +7,7 @@
 #include <d3d9.h>
 
 #define D3DX_FILTER_NONE 1
+#define D3DX_FILTER_LINEAR 3 // windowsloader (d3d8to9_scale: a copy between sizes)
 
 #define D3DXASM_DEBUG 0x0001
 #define D3DXASM_SKIPVALIDATION  0x0010

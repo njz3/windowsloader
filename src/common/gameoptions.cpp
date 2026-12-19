@@ -705,6 +705,27 @@ static const char g_firstGearHelp[] =
          "Coché, il est en 1re au lancement du jeu et au départ de chaque course (GearUp et GearDown seulement).");
 static const WlGameOption g_rtcardOptions[] = {
     LINK_OPTION(8),
+    // rawthrills_ffb.cpp's physics force feedback, as linuxloader's Cruis'n Blast's FFB_PHYSICS
+    {"FFB_PHYSICS", WL_N("Retour de force physique"),
+     WL_N("Ajoute à la force du jeu des effets lus sur la voiture en course : le poids du volant, le contre-braquage en glisse, "
+          "le sol sous les roues, les bordures, le moteur, les passages de vitesse, les boosts et le nitro, les chocs et les "
+          "atterrissages."),
+     WL_OPTION_BOOL, NULL, 0, 0, "false", 0, NULL},
+    {"FFB_PHYSICS_STEERING", WL_N("Poids du volant (%)"),
+     WL_N("Le ressort et l'amortisseur du volant, plus durs avec la vitesse et en virage, plus légers sur la terre."), WL_OPTION_INT,
+     NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_DRIFT", WL_N("Glisse (%)"), WL_N("Le volant tiré vers le contre-braquage quand la voiture glisse."), WL_OPTION_INT,
+     NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_ROAD", WL_N("Route (%)"), WL_N("Le grain de l'asphalte, l'herbe et la terre sous les roues."), WL_OPTION_INT, NULL,
+     0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_ENGINE", WL_N("Moteur (%)"), WL_N("Les vibrations du moteur (plus fortes à l'arrêt au départ), le rupteur, les passages de vitesse, les boosts (double gaz, départ) et le nitro."), WL_OPTION_INT,
+     NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_KERBS", WL_N("Bordures et bosses (%)"), WL_N("Les coups de chaque roue, les atterrissages."), WL_OPTION_INT, NULL, 0,
+     200, "100", 0, NULL},
+    {"FFB_PHYSICS_IMPACTS", WL_N("Chocs (%)"), WL_N("Les murs et les voitures touchés, de leur côté ; les bornes, lampadaires et barrières renversés ; une voiture qui pousse sur le côté ; le frottement le long d'un mur."),
+     WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_GAME", WL_N("Force du jeu (%)"), WL_N("La force que le jeu envoie lui-même au volant, gardée avec ces effets."),
+     WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
     {"AIME_ACCESS_CODE", WL_N("Numéro de carte Aime"), g_aimeCodeHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 0, NULL},
     WL_CARD_READER_OPTIONS,
     {"ARCSERVER", WL_N("Serveur des profils (ArcServer)"), g_arcserverHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL},
@@ -773,6 +794,11 @@ static const struct
     TABLE(rtcard),
     TABLE(wacky),
 };
+
+int wl_game_options_wide(const WlGameOption *table)
+{
+    return table && table == g_rtcardOptions;
+}
 
 const WlGameOption *wl_game_options_table(const char *id, int *count)
 {

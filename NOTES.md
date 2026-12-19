@@ -133,7 +133,9 @@ More in [README.md](README.md), "Build".
 
 ### To finish
 
-- Raw Thrills games: the Tab menu, seen over Batman only, and the lamps, exported for Super Bikes 2 only.
+- Raw Thrills games: the Tab menu, seen over Batman only; the lamps of the games other than The Fast and the
+  Furious, Drift, SuperCars and Super Bikes 2; SuperCars' LED display (tachometer, speedometer: its serial
+  LedDisplay, 48 bytes at 0x4790628) not exported.
 - The lamps' names (`LampStart`...): which lamp is which, to read in the test menus of Sonic, K.O. Drive, Initial D
   6 to 8 and THE ARCADE, Storm Racer G, Mario Kart DX, Wangan Midnight, Battle Gear 4 and Tuned, D1GP Arcade,
   Wacky Races, Road Fighters 3D and Thrill Drive 4: their number only until then.
@@ -335,6 +337,17 @@ To decide:
   - Not checked: the card profiles on a cabinet; `FIRST_GEAR` (The Fast and the Furious, Drift, SuperCars) in a
     race played by hand.
   - Limit: Drift, SuperCars and Super Bikes 2 run at 47 to 58 frames/s in 1920x1080 on a Core i5-4590.
+- **The Fast and the Furious, Drift, SuperCars**
+  - To tune on a real wheel: the physics force feedback (`FFB_PHYSICS`), its strengths first guesses from the
+    telemetry. The game's own centring stays in the sum and pulls against the spring's centre moved to the
+    counter-steer in a slide (`FFB_PHYSICS_GAME` lowers it).
+  - Not checked: the things run over told apart from brushes by the light knocks (only their count seen).
+  - Not checked on a cabinet: the lamps (The Fast and the Furious' and Drift's board byte, SuperCars'
+    `SetControl` lights).
+  - Wide screen, not checked: The Fast and the Furious' tour results after a won race (S.F. Tour); SuperCars'
+    demo race.
+  - Wide screen, limit: The Fast and the Furious' results zoom in wide for about a second; SuperCars at a
+    larger size draws one screen (its triple screen width, 4080, not kept).
 
 ### Other makers
 

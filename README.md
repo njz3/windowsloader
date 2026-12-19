@@ -122,8 +122,26 @@ It looks for games in `[Launcher] GAMES_DIR`, else in a `games` folder beside th
 levels up. The field at the top, or "Choisir...", takes another folder. A picture is shown when the game's
 folder has `snap`, `title`, `art`, `cover` or its own name as `.png` or `.jpg`.
 
-Arrows or a gamepad choose, Enter plays, O (the gamepad's Y) opens the game's options, F5 scans again,
+Arrows or a gamepad choose, Enter plays, O (the gamepad's Y) opens the game's settings, F5 scans again,
 Escape quits.
+
+The game's settings window has the Tab menu's pages that do not need the running game: display, game
+options, controls, force feedback, network outputs and about. "Sauvegarder" writes to the file the game
+reads (its `<short name>.ini` when it has one, else `windowsloader.ini`), "Sauvegarder pour ce jeu" to its
+own `<short name>.ini`; controls and force feedback go to `controls.ini`, shared by all games. The controls
+page lists the keyboard and the controllers connected, each with "Lier": the Tab menu's own page (bind by
+pressing the key, button or axis, add, unbind, default, the live input values), written to `controls.ini` at
+once. The JOY numbers are the game's ([ControllerGUIDs] first, then Windows' order); a real IO4 board is
+found by the game only. Every game's rows are listed there (the game's own table is only known once it
+runs). The bindings can also be typed in `controls.ini`'s syntax, written by "Sauvegarder". The live values
+of what the game gets, the boards' serial ports and the outputs list are only in the game's Tab menu.
+
+A right click on a game opens its menu: game settings, create a launch file (`<title>.bat` beside the
+launcher, which starts the game as the picker does), launch, open the game's folder, open its own
+`<short name>.ini` when there is one.
+
+"Afficher les jeux absents" above the list (`[Launcher] SHOW_MISSING_GAMES`) also lists the games
+windowsloader knows that are not in the games folder, greyed: their sheet can be read, they cannot be started.
 
 ### Settings files
 
@@ -191,8 +209,10 @@ action, then press the key or move the axis. "Ajouter" adds a second input, "Dé
 
 On the menu's force feedback page, or in `controls.ini`, `[Config]`:
 
-- `FFB_Device`: `AUTO` (player 1's wheel) or a device's name. It may be another device than the one the
-  steering is read from.
+- `FFB_Device`: `AUTO` (player 1's wheel; when it has no constant force, a button box or pedals as player 1,
+  the first device that has one) or a device's name. It may be another device than the one the steering is read
+  from. Effects the device drops by itself (Windows taking a wheel's exclusive access back while the game
+  runs) are started again within a quarter second.
 - `FFB_Strength`: 0 to 200 %, for all the effects.
 - `FFB_Invert`: 1 when the wheel pushes the wrong way.
 

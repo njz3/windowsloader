@@ -427,9 +427,17 @@ public:
 	virtual HRESULT STDMETHODCALLTYPE Unlock() override;
 	virtual HRESULT STDMETHODCALLTYPE GetDesc(D3DVERTEXBUFFER_DESC *pDesc) override;
 
+	// windowsloader (d3d8to9_scale.cpp's wide screen): a write only buffer's copy of what the game
+	// wrote, to read where its pretransformed vertices lie (nullptr: none)
+	const BYTE *ShadowData() const { return Shadow.empty() ? nullptr : Shadow.data(); }
+	UINT ShadowSize() const { return (UINT)Shadow.size(); }
+
 private:
 	Direct3DDevice8 *const Device;
 	IDirect3DVertexBuffer9 *const ProxyInterface;
+	std::vector<BYTE> Shadow; // windowsloader
+	BYTE *Locked = nullptr; // the whole buffer, locked for the copy
+	UINT LockDepth = 0, DirtyBegin = 0, DirtyEnd = 0;
 };
 
 class Direct3DIndexBuffer8 : public IDirect3DIndexBuffer8, public AddressLookupTableObject

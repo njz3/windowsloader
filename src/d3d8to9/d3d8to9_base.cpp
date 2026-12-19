@@ -4,6 +4,7 @@
  */
 
 #include "d3d8to9.hpp"
+#include "d3d8to9_scale.hpp" // windowsloader: the picture drawn at another size
 
 static const D3DFORMAT AdapterFormats[] = {
 	D3DFMT_A8R8G8B8,
@@ -179,6 +180,7 @@ HRESULT STDMETHODCALLTYPE Direct3D8::CreateDevice(UINT Adapter, D3DDEVTYPE Devic
 
 	D3DPRESENT_PARAMETERS PresentParams;
 	ConvertPresentParameters(*pPresentationParameters, PresentParams);
+	wl_rs_present(PresentParams); // windowsloader: its back buffer at the size chosen
 
 	IDirect3DDevice9 *DeviceInterface = nullptr;
 
@@ -190,6 +192,7 @@ HRESULT STDMETHODCALLTYPE Direct3D8::CreateDevice(UINT Adapter, D3DDEVTYPE Devic
 
 	// Set default vertex declaration
 	DeviceInterface->SetFVF(D3DFVF_XYZ);
+	wl_rs_target_changed(DeviceInterface); // windowsloader
 
 	return D3D_OK;
 }

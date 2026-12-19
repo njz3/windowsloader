@@ -24,6 +24,7 @@
 
 #include <windows.h>
 #include <d3d11.h>
+#include <shellapi.h> // ShellExecuteW
 #include <shobjidl.h>
 #include <wincodec.h>
 #include <stdio.h>
@@ -35,9 +36,11 @@
 #include "backends/imgui_impl_dx11.h"
 #include "backends/imgui_impl_win32.h"
 
+#include "bindui.h"
 #include "gameoptions.h"
 #include "gamelist.h"
 #include "lang.h"
+#include "pads.h"
 #include "picker.h"
 #include "wlshared.h"
 #include "writedir.h"
@@ -59,11 +62,16 @@ struct Entry
     char args[256];
     ID3D11ShaderResourceView *art;
     int artW, artH, artTried;
+    int missing; // a game of the table not in the games folder ([Launcher] SHOW_MISSING_GAMES): shown greyed, not played
 };
 
 static Entry *g_entries;
-static int g_count;
+static int g_count, g_found;     // the list's entries, those of them in the games folder
+static bool g_showMissing;       // [Launcher] SHOW_MISSING_GAMES: the table's games not found listed too
+static char g_launchStatus[MAX_PATH * 3 + 96]; // the last launch file made, or why not, for g_launchStatusFor
+static int g_launchStatusFor = -1;
 static wchar_t g_selfDir[MAX_PATH], g_selfPath[MAX_PATH], g_ini[MAX_PATH], g_gamesDir[MAX_PATH];
+static wchar_t g_controls[MAX_PATH]; // the controls.ini the games read (the write folder's when there is one)
 static wchar_t g_logDir[MAX_PATH]; // windowsloader.log's: this program's folder, or the write folder
 static int g_iniReadOnly;          // a write folder that cannot be written: g_ini only read (writedir.h)
 static bool g_log = true;          // [Launcher] LOG: the games' log (writedir.h), from the next start
@@ -181,69 +189,104 @@ static int by_label(const void *a, const void *b)
     return _stricmp(((const Entry *)a)->label, ((const Entry *)b)->label);
 }
 
+// The game's title without the version its entry is for ("Mario Kart Arcade GP DX 1.10")
+static void base_title(const WlKnownGame *game, char *out, size_t size)
+{
+    snprintf(out, size, "%s", game->title);
+    size_t tl = strlen(out), vl = strlen(game->version);
+    if (vl && tl > vl && !strcmp(out + tl - vl, game->version))
+    {
+        out[tl - vl] = 0;
+        tl -= vl;
+        if (tl >= 4 && !strcmp(out + tl - 4, "Ver."))
+            out[tl -= 4] = 0;
+        while (tl && out[tl - 1] == ' ')
+            out[--tl] = 0;
+    }
+}
+
+static void add_entry(const Entry *e, int *cap)
+{
+    if (g_count == *cap)
+    {
+        *cap = *cap ? *cap * 2 : 32;
+        g_entries = (Entry *)realloc(g_entries, *cap * sizeof(Entry));
+    }
+    g_entries[g_count++] = *e;
+}
+
 static void scan_games(void)
 {
     free_entries();
+    g_found = 0;
+    g_launchStatus[0] = 0;
+    g_launchStatusFor = -1;
     wchar_t pattern[MAX_PATH];
     swprintf(pattern, MAX_PATH, L"%s\\*", g_gamesDir);
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(pattern, &fd);
-    if (h == INVALID_HANDLE_VALUE)
-        return;
     int cap = 0;
-    do
+    if (h != INVALID_HANDLE_VALUE)
     {
-        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.')
+        do
+        {
+            if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) || fd.cFileName[0] == L'.')
+                continue;
+            Entry e;
+            memset(&e, 0, sizeof e);
+            swprintf(e.folder, MAX_PATH, L"%s\\%s", g_gamesDir, fd.cFileName);
+            find_program(e.folder, 7, &e);
+            if (!e.game)
+                continue;
+            wl_utf8(fd.cFileName, e.folderName, sizeof e.folderName);
+            {
+                wchar_t exeDir[MAX_PATH];
+                wcscpy_s(exeDir, MAX_PATH, e.exe);
+                wchar_t *slash = wcsrchr(exeDir, L'\\');
+                wl_utf8(slash ? slash + 1 : exeDir, e.exeShown, sizeof e.exeShown);
+                if (slash)
+                    *slash = 0;
+                wl_utf8(exeDir, e.exeDir, sizeof e.exeDir);
+            }
+            if (e.game->args)
+                wl_utf8(e.game->args, e.args, sizeof e.args);
+            if (e.otherVersion)
+            {
+                char title[256];
+                base_title(e.game, title, sizeof title);
+                snprintf(e.title, sizeof e.title, "%s (%s)", title, wl_tr("version non prise en charge"));
+            }
+            else
+                snprintf(e.title, sizeof e.title, "%s", e.game->title);
+            snprintf(e.label, sizeof e.label, "%s", e.title);
+            add_entry(&e, &cap);
+        } while (FindNextFileW(h, &fd));
+        FindClose(h);
+    }
+    g_found = g_count;
+    // The table's games not found (any version of them), once each by their short name, greyed in the list
+    for (int t = 0; g_showMissing && t < g_wlKnownGameCount; t++)
+    {
+        const WlKnownGame *g = &g_wlKnownGames[t];
+        int listed = 0;
+        for (int i = 0; i < g_count && !listed; i++)
+            listed = !strcmp(g_entries[i].game->name, g->name);
+        if (listed)
             continue;
         Entry e;
         memset(&e, 0, sizeof e);
-        swprintf(e.folder, MAX_PATH, L"%s\\%s", g_gamesDir, fd.cFileName);
-        find_program(e.folder, 7, &e);
-        if (!e.game)
-            continue;
-        wl_utf8(fd.cFileName, e.folderName, sizeof e.folderName);
-        {
-            wchar_t exeDir[MAX_PATH];
-            wcscpy_s(exeDir, MAX_PATH, e.exe);
-            wchar_t *slash = wcsrchr(exeDir, L'\\');
-            wl_utf8(slash ? slash + 1 : exeDir, e.exeShown, sizeof e.exeShown);
-            if (slash)
-                *slash = 0;
-            wl_utf8(exeDir, e.exeDir, sizeof e.exeDir);
-        }
-        if (e.game->args)
-            wl_utf8(e.game->args, e.args, sizeof e.args);
-        if (e.otherVersion)
-        {
-            // The game's title without the version its entry is for ("Mario Kart Arcade GP DX 1.10")
-            char title[256];
-            snprintf(title, sizeof title, "%s", e.game->title);
-            size_t tl = strlen(title), vl = strlen(e.game->version);
-            if (vl && tl > vl && !strcmp(title + tl - vl, e.game->version))
-            {
-                title[tl - vl] = 0;
-                tl -= vl;
-                if (tl >= 4 && !strcmp(title + tl - 4, "Ver."))
-                    title[tl -= 4] = 0;
-                while (tl && title[tl - 1] == ' ')
-                    title[--tl] = 0;
-            }
-            snprintf(e.title, sizeof e.title, "%s (%s)", title, wl_tr("version non prise en charge"));
-        }
-        else
-            snprintf(e.title, sizeof e.title, "%s", e.game->title);
+        e.game = g;
+        e.missing = 1;
+        e.artTried = 1;
+        base_title(g, e.title, sizeof e.title);
         snprintf(e.label, sizeof e.label, "%s", e.title);
-        if (g_count == cap)
-        {
-            cap = cap ? cap * 2 : 32;
-            g_entries = (Entry *)realloc(g_entries, cap * sizeof(Entry));
-        }
-        g_entries[g_count++] = e;
-    } while (FindNextFileW(h, &fd));
-    FindClose(h);
+        if (g->args)
+            wl_utf8(g->args, e.args, sizeof e.args);
+        add_entry(&e, &cap);
+    }
     // The same game in several folders (Sega Rally 3's editions): the folder's name tells them apart
-    for (int i = 0; i < g_count; i++)
-        for (int k = 0; k < g_count; k++)
+    for (int i = 0; i < g_found; i++)
+        for (int k = 0; k < g_found; k++)
             if (k != i && g_entries[k].game == g_entries[i].game && g_entries[k].otherVersion == g_entries[i].otherVersion)
             {
                 snprintf(g_entries[i].label, sizeof g_entries[i].label, "%s (%s)", g_entries[i].title, g_entries[i].folderName);
@@ -354,6 +397,8 @@ static DWORD WINAPI read_tail(LPVOID param)
 
 static void play(HWND wnd, const Entry *e)
 {
+    if (e->missing)
+        return;
     wchar_t cmd[4096];
     // --quiet: the game's log stays in its file (windowsloader.log in g_logDir), the pipe only gets
     // the launcher's messages. The cabinet's arguments (the game list's args) are the launcher's to
@@ -439,6 +484,86 @@ static void play(HWND wnd, const Entry *e)
     ImGui::GetIO().ClearInputKeys(); // the keys the game had are not the picker's
     g_keysFrom = GetTickCount64() + 600;
     g_focusSelected = 1;
+}
+
+// ------------------------------------------------------------------------------
+// The list's menu (right click), as linuxloader's picker has it
+// ------------------------------------------------------------------------------
+
+// The game's own settings file, <short name>.ini beside windowsloader.ini (settings.h: read in its
+// place when it is there)
+static void own_ini(const Entry *e, wchar_t *out)
+{
+    const wchar_t *slash = wcsrchr(g_ini, L'\\');
+    swprintf(out, MAX_PATH, L"%.*s%S.ini", slash ? (int)(slash + 1 - g_ini) : 0, g_ini, e->game->name);
+}
+
+// A file beside this program, named after the game, that starts it as the picker does (play): a
+// batch file, its paths in UTF-8 (chcp 65001), this program found beside it. Another game's file
+// of that name, or one changed by hand, is kept: "<name> (2).bat" and so on; the same game's own,
+// unchanged, is written again.
+static void write_launch_file(const Entry *e, int index)
+{
+    g_launchStatusFor = index;
+    char name[300] = "";
+    size_t n = 0;
+    for (const char *c = e->title; *c && n < sizeof name - 1; c++)
+        if (!strchr("<>:\"/\\|?*", *c) && (unsigned char)*c >= 32)
+            name[n++] = *c;
+    while (n && (name[n - 1] == ' ' || name[n - 1] == '.'))
+        n--;
+    name[n] = 0;
+    if (!n)
+        snprintf(name, sizeof name, "game");
+    // % doubled: a batch file would read it as a variable
+    char exe[MAX_PATH * 3], self[MAX_PATH * 3], quotedExe[MAX_PATH * 6] = "";
+    wl_utf8(e->exe, exe, sizeof exe);
+    const wchar_t *selfName = wcsrchr(g_selfPath, L'\\');
+    wl_utf8(selfName ? selfName + 1 : g_selfPath, self, sizeof self);
+    for (size_t i = 0, k = 0; exe[i] && k < sizeof quotedExe - 3; i++)
+    {
+        quotedExe[k++] = exe[i];
+        if (exe[i] == '%')
+            quotedExe[k++] = '%';
+        quotedExe[k] = 0;
+    }
+    char body[MAX_PATH * 8];
+    snprintf(body, sizeof body, "@echo off\r\nchcp 65001 >nul\r\ncd /d \"%%~dp0\"\r\nstart \"\" \"%%~dp0%s\" \"%s\"\r\n", self, quotedExe);
+    size_t bodyLen = strlen(body);
+    wchar_t file[MAX_PATH];
+    for (int k = 1; k < 100; k++)
+    {
+        char u8[MAX_PATH * 3];
+        if (k == 1)
+            snprintf(u8, sizeof u8, "%s.bat", name);
+        else
+            snprintf(u8, sizeof u8, "%s (%d).bat", name, k);
+        wchar_t w[MAX_PATH];
+        swprintf(file, MAX_PATH, L"%s\\%s", g_selfDir, wide(u8, w, MAX_PATH));
+        HANDLE h = CreateFileW(file, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, 0, NULL);
+        if (h == INVALID_HANDLE_VALUE)
+            break;
+        char existing[sizeof body];
+        DWORD rd = 0;
+        BOOL same = ReadFile(h, existing, sizeof existing, &rd, NULL) && rd == bodyLen && !memcmp(existing, body, bodyLen);
+        CloseHandle(h);
+        if (same)
+            break;
+    }
+    char shown[MAX_PATH * 3];
+    wl_utf8(file, shown, sizeof shown);
+    HANDLE h = CreateFileW(file, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD wr = 0;
+    BOOL ok = h != INVALID_HANDLE_VALUE && WriteFile(h, body, (DWORD)bodyLen, &wr, NULL) && wr == bodyLen;
+    if (h != INVALID_HANDLE_VALUE)
+        CloseHandle(h);
+    snprintf(g_launchStatus, sizeof g_launchStatus, ok ? wl_tr("Fichier de lancement créé : %s") : wl_tr("Impossible d'écrire %s"), shown);
+}
+
+// A folder or a file opened as the Explorer opens it: the folder's window, the program set for .ini
+static void open_path(const wchar_t *path)
+{
+    ShellExecuteW(NULL, L"open", path, NULL, NULL, SW_SHOWNORMAL);
 }
 
 // ------------------------------------------------------------------------------
@@ -557,7 +682,12 @@ static int create_device(HWND wnd)
 
 static LRESULT CALLBACK wnd_proc(HWND wnd, UINT msg, WPARAM wp, LPARAM lp)
 {
-    if (ImGui_ImplWin32_WndProcHandler(wnd, msg, wp, lp))
+    // A binding's input being captured (bindui.cpp): the keys are the capture's, not the buttons'
+    // (Enter would press one); Escape cancels it
+    int captured = wlbind::g_captureKeys && msg >= WM_KEYFIRST && msg <= WM_KEYLAST && wp != VK_ESCAPE;
+    if (captured && (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN))
+        wl_pads_key_down(wp, lp);
+    if (!captured && ImGui_ImplWin32_WndProcHandler(wnd, msg, wp, lp))
         return 1;
     switch (msg)
     {
@@ -651,20 +781,67 @@ static void field(const char *name, const char *value)
         hover_text(name, value);
 }
 
-// The chosen game's own options ([Game.<short name>], gameoptions.h), shown and saved without
-// starting it, as the game's menu has them ("Options du jeu"): in its own <short name>.ini next to
-// windowsloader.ini when it has one (the game then reads that file alone, settings.cpp), else in
-// windowsloader.ini. Read as the game reads them (a box as true or false, empty the default)
+// The chosen game's settings, shown and saved without starting it: the pages of its Tab menu
+// (src/hook/menu.cpp) that do not need the running game, as linuxloader's picker shows its own.
+// Read from and written to the files the game reads at its start (src/hook/settings.h): its own
+// <short name>.ini beside windowsloader.ini when it has one (the game then reads that file alone),
+// else windowsloader.ini; the controls and the force feedback in controls.ini, one file for all the
+// games. "Sauvegarder" writes to the file read, "Sauvegarder pour ce jeu" to the game's own file
+// (made from a copy of the file read the first time), as the menu's buttons do. Values read as the
+// game reads them (a box as true or false, empty the default); all taken at the game's next start.
 #define PICKER_OPTIONS 32
+#define PICKER_ROWS 96
+
+struct IniRow
+{
+    char key[64];
+    char value[256], was[256]; // as edited, as read
+};
+
+// display.cpp's names, in the order of its enums
+enum
+{
+    ASPECT_ORIGINAL,
+    ASPECT_4_3,
+    ASPECT_16_9,
+    ASPECT_4_3_LETTERBOX,
+    ASPECT_4_3_STRETCH,
+    ASPECT_16_9_STRETCH,
+    ASPECT_4_3_CROP,
+    ASPECT_16_9_CROP,
+    ASPECT_21_9,
+    ASPECT_COUNT,
+    MODE_COUNT = 6,
+    VSYNC_COUNT = 3
+};
+static const char *const g_aspectNames[ASPECT_COUNT] = {"ORIGINAL", "4:3", "16:9", "4:3_LETTERBOX", "4:3_STRETCH", "16:9_STRETCH", "4:3_CROP", "16:9_CROP", "21:9"};
+static const char *const g_modeNames[MODE_COUNT] = {"WINDOW", "WINDOW_STRETCH", "FULLSCREEN", "FULLSCREEN_STRETCH", "BORDERLESS", "BORDERLESS_STRETCH"};
+static const char *const g_vsyncNames[VSYNC_COUNT] = {"GAME", "ON", "OFF"};
+
 static struct
 {
-    int open;
+    int open, wasFocused;
     const WlGameOption *options;
     int count;
     char values[PICKER_OPTIONS][WL_OPTION_VALUE_SIZE];
-    wchar_t file[MAX_PATH], section[80];
+    wchar_t file[MAX_PATH], own[MAX_PATH], section[80];
     char title[300], fileShown[MAX_PATH * 3], status[MAX_PATH * 3 + 128];
+    int wide; // a wide picture (wl_game_options_wide): 21:9 and the sizes wider than 16:9 offered, as the menu does
+    // [Display]
+    int aspect, mode, cropPosition, cropBarrel, barrelCenter, barrelRadius, showFrame, keepActive, vsync, width, height, gdi;
+    // [Input], [Outputs]
+    bool buttonsFromOne, keyboardBackground, outputs;
+    // controls.ini: [Config] but the force feedback's, the bindings of [Common] and [Driving]
+    int controlsFound, padsOpen; // padsOpen: the controllers read for the bindings (pads.h)
+    IniRow config[32], bindings[2][PICKER_ROWS];
+    int configCount, bindingCount[2];
+    int ffbStrength, ffbInvert;
+    char ffbDevice[128];
+    int ffbStrengthWas, ffbInvertWas;
+    char ffbDeviceWas[128];
 } g_opt;
+
+static const char *const g_bindingSections[2] = {"Common", "Driving"};
 
 static const WlGameOption *options_of(const Entry *e, int *count)
 {
@@ -673,87 +850,409 @@ static const WlGameOption *options_of(const Entry *e, int *count)
     return id ? wl_game_options_table(id, count) : NULL;
 }
 
+static void ini_get(const wchar_t *file, const char *section, const char *key, const char *def, char *out, size_t size)
+{
+    wchar_t s[80], k[64], d[256], v[WL_OPTION_VALUE_SIZE];
+    wide(section, s, 80);
+    wide(key, k, 64);
+    wide(def, d, 256);
+    GetPrivateProfileStringW(s, k, d, v, WL_OPTION_VALUE_SIZE, file);
+    wl_utf8(v, out, size);
+}
+
+static int ini_int(const wchar_t *file, const char *section, const char *key, int def)
+{
+    char v[64], *end;
+    ini_get(file, section, key, "", v, sizeof v);
+    long n = strtol(v, &end, 10);
+    return end != v ? (int)n : def;
+}
+
+static int ini_put(const wchar_t *file, const char *section, const char *key, const char *value)
+{
+    wchar_t s[80], k[64], v[WL_OPTION_VALUE_SIZE];
+    wide(section, s, 80);
+    wide(key, k, 64);
+    wide(value, v, WL_OPTION_VALUE_SIZE);
+    return WritePrivateProfileStringW(s, k, v, file) != 0;
+}
+
+static int name_index(const char *const *names, int count, const char *value, int def)
+{
+    for (int i = 0; i < count; i++)
+        if (!_stricmp(names[i], value))
+            return i;
+    return def;
+}
+
+static int clamp_int(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+// A section's "key = value" lines, comments left out
+static int ini_rows(const wchar_t *file, const char *section, IniRow *rows, int max)
+{
+    static wchar_t all[32768];
+    wchar_t s[64];
+    wide(section, s, 64);
+    if (!GetPrivateProfileSectionW(s, all, sizeof all / sizeof all[0], file))
+        return 0;
+    int count = 0;
+    for (const wchar_t *p = all; *p && count < max; p += wcslen(p) + 1)
+    {
+        const wchar_t *eq = wcschr(p, L'=');
+        if (!eq || *p == L'#' || *p == L';')
+            continue;
+        wchar_t key[64], value[256];
+        int len = (int)(eq - p);
+        while (len && iswspace(p[len - 1]))
+            len--;
+        if (!len || len >= 64)
+            continue;
+        wcsncpy_s(key, 64, p, len);
+        const wchar_t *v = eq + 1;
+        while (iswspace(*v))
+            v++;
+        wcsncpy_s(value, 256, v, _TRUNCATE);
+        for (size_t n = wcslen(value); n && iswspace(value[n - 1]);)
+            value[--n] = 0;
+        wl_utf8(key, rows[count].key, sizeof rows[count].key);
+        wl_utf8(value, rows[count].value, sizeof rows[count].value);
+        memcpy(rows[count].was, rows[count].value, sizeof rows[count].was);
+        count++;
+    }
+    return count;
+}
+
+static void options_file_shown(void)
+{
+    const wchar_t *base = wcsrchr(g_opt.file, L'\\');
+    wl_utf8(base ? base + 1 : g_opt.file, g_opt.fileShown, sizeof g_opt.fileShown);
+}
+
 static void options_open(const Entry *e)
 {
+    if (e->missing)
+        return;
     memset(&g_opt, 0, sizeof g_opt);
     g_opt.options = options_of(e, &g_opt.count);
-    if (!g_opt.options)
-        return;
     if (g_opt.count > PICKER_OPTIONS)
         g_opt.count = PICKER_OPTIONS;
     snprintf(g_opt.title, sizeof g_opt.title, "%s", e->title);
     swprintf(g_opt.section, 80, L"Game.%S", e->game->name);
-    wcscpy_s(g_opt.file, MAX_PATH, g_ini);
-    wchar_t *slash = wcsrchr(g_opt.file, L'\\');
-    wchar_t own[MAX_PATH];
-    swprintf(own, MAX_PATH, L"%.*s%S.ini", slash ? (int)(slash + 1 - g_opt.file) : 0, g_opt.file, e->game->name);
-    if (GetFileAttributesW(own) != INVALID_FILE_ATTRIBUTES)
-        wcscpy_s(g_opt.file, MAX_PATH, own);
-    const wchar_t *base = wcsrchr(g_opt.file, L'\\');
-    wl_utf8(base ? base + 1 : g_opt.file, g_opt.fileShown, sizeof g_opt.fileShown);
+    own_ini(e, g_opt.own);
+    wcscpy_s(g_opt.file, MAX_PATH, GetFileAttributesW(g_opt.own) != INVALID_FILE_ATTRIBUTES ? g_opt.own : g_ini);
+    options_file_shown();
+    const wchar_t *f = g_opt.file;
+    char section[96];
+    wl_utf8(g_opt.section, section, sizeof section);
     for (int i = 0; i < g_opt.count; i++)
     {
-        wchar_t key[64], v[WL_OPTION_VALUE_SIZE];
         char read[WL_OPTION_VALUE_SIZE * 3];
-        wide(g_opt.options[i].key, key, 64);
-        GetPrivateProfileStringW(g_opt.section, key, L"", v, WL_OPTION_VALUE_SIZE, g_opt.file);
-        wl_utf8(v, read, sizeof read);
+        ini_get(f, section, g_opt.options[i].key, "", read, sizeof read);
         wl_game_option_normalize(&g_opt.options[i], read, g_opt.values[i], WL_OPTION_VALUE_SIZE);
     }
+    g_opt.wide = wl_game_options_wide(g_opt.options);
+    // As display.cpp reads them
+    char v[64];
+    ini_get(f, "Display", "ASPECT_RATIO", "ORIGINAL", v, sizeof v);
+    g_opt.aspect = name_index(g_aspectNames, ASPECT_COUNT, v, ASPECT_ORIGINAL);
+    ini_get(f, "Display", "DISPLAY_MODE", "WINDOW", v, sizeof v);
+    g_opt.mode = name_index(g_modeNames, MODE_COUNT, v, 0);
+    g_opt.cropPosition = clamp_int(ini_int(f, "Display", "CROP_POSITION", 0), -100, 100);
+    ini_get(f, "Display", "CROP_BARREL", "", v, sizeof v);
+    g_opt.cropBarrel = wl_parse_bool(v, 0);
+    g_opt.barrelCenter = clamp_int(ini_int(f, "Display", "BARREL_CENTER", 60), 0, 100);
+    g_opt.barrelRadius = clamp_int(ini_int(f, "Display", "BARREL_RADIUS", 50), 1, 1000);
+    ini_get(f, "Display", "PRESENT", "DIRECT", v, sizeof v);
+    g_opt.gdi = !_stricmp(v, "GDI");
+    ini_get(f, "Display", "SHOW_FRAME", "", v, sizeof v);
+    g_opt.showFrame = wl_parse_bool(v, 0);
+    ini_get(f, "Display", "KEEP_ACTIVE", "", v, sizeof v);
+    g_opt.keepActive = wl_parse_bool(v, 1);
+    ini_get(f, "Display", "VSYNC", "GAME", v, sizeof v);
+    g_opt.vsync = name_index(g_vsyncNames, VSYNC_COUNT, v, 0);
+    g_opt.width = ini_int(f, "Display", "WIDTH", 0);
+    g_opt.height = ini_int(f, "Display", "HEIGHT", 0);
+    if (g_opt.width <= 0 || g_opt.height <= 0)
+        g_opt.width = g_opt.height = 0;
+    ini_get(f, "Input", "BUTTONS_FROM_ONE", "", v, sizeof v);
+    g_opt.buttonsFromOne = wl_parse_bool(v, 1) != 0;
+    ini_get(f, "Input", "KEYBOARD_BACKGROUND", "", v, sizeof v);
+    g_opt.keyboardBackground = wl_parse_bool(v, 0) != 0;
+    ini_get(f, "Outputs", "OUTPUTS_NETWORK", "", v, sizeof v);
+    g_opt.outputs = wl_parse_bool(v, 0) != 0;
+    // controls.ini, as controls.cpp reads it
+    g_opt.controlsFound = GetFileAttributesW(g_controls) != INVALID_FILE_ATTRIBUTES;
+    if (g_opt.controlsFound)
+    {
+        IniRow all[48];
+        int n = ini_rows(g_controls, "Config", all, 48);
+        for (int i = 0; i < n && g_opt.configCount < 32; i++)
+            if (_strnicmp(all[i].key, "FFB_", 4))
+                g_opt.config[g_opt.configCount++] = all[i];
+        for (int s = 0; s < 2; s++)
+            g_opt.bindingCount[s] = ini_rows(g_controls, g_bindingSections[s], g_opt.bindings[s], PICKER_ROWS);
+    }
+    g_opt.ffbStrength = g_opt.ffbStrengthWas = clamp_int(ini_int(g_controls, "Config", "FFB_Strength", 100), 0, 200);
+    g_opt.ffbInvert = g_opt.ffbInvertWas = ini_int(g_controls, "Config", "FFB_Invert", 0) != 0;
+    ini_get(g_controls, "Config", "FFB_Device", "AUTO", g_opt.ffbDevice, sizeof g_opt.ffbDevice);
+    if (!g_opt.ffbDevice[0])
+        snprintf(g_opt.ffbDevice, sizeof g_opt.ffbDevice, "AUTO");
+    memcpy(g_opt.ffbDeviceWas, g_opt.ffbDevice, sizeof g_opt.ffbDeviceWas);
     g_opt.open = 1;
 }
 
-static void options_save(void)
+static void options_save(int forGame)
 {
     if (g_iniReadOnly)
     {
         snprintf(g_opt.status, sizeof g_opt.status, "%s", wl_tr("Rien n'est sauvegardé : le dossier d'écriture ne peut pas être écrit"));
         return;
     }
-    int ok = 1;
-    for (int i = 0; i < g_opt.count; i++)
+    // The game's own file: a copy of the file read the first time, then read in its place and the
+    // file the next saves go to
+    if (forGame && _wcsicmp(g_opt.file, g_opt.own))
     {
-        wchar_t key[64], v[WL_OPTION_VALUE_SIZE];
-        wide(g_opt.options[i].key, key, 64);
-        wide(g_opt.values[i], v, WL_OPTION_VALUE_SIZE);
-        ok &= WritePrivateProfileStringW(g_opt.section, key, v, g_opt.file) != 0;
+        if (GetFileAttributesW(g_opt.own) == INVALID_FILE_ATTRIBUTES && GetFileAttributesW(g_opt.file) != INVALID_FILE_ATTRIBUTES &&
+            !CopyFileW(g_opt.file, g_opt.own, TRUE))
+        {
+            char own[MAX_PATH * 3];
+            wl_utf8(g_opt.own, own, sizeof own);
+            snprintf(g_opt.status, sizeof g_opt.status, wl_tr("Impossible d'écrire %s"), own);
+            return;
+        }
+        wcscpy_s(g_opt.file, MAX_PATH, g_opt.own);
+        options_file_shown();
     }
-    snprintf(g_opt.status, sizeof g_opt.status, ok ? wl_tr("Enregistré dans %s : pris au prochain lancement du jeu") : wl_tr("Impossible d'écrire %s"),
+    const wchar_t *f = g_opt.file;
+    char n[16];
+    int ok = ini_put(f, "Display", "ASPECT_RATIO", g_aspectNames[g_opt.aspect]);
+    snprintf(n, sizeof n, "%d", g_opt.cropPosition);
+    ok &= ini_put(f, "Display", "CROP_POSITION", n);
+    ok &= ini_put(f, "Display", "CROP_BARREL", g_opt.cropBarrel ? "true" : "false");
+    snprintf(n, sizeof n, "%d", g_opt.barrelCenter);
+    ok &= ini_put(f, "Display", "BARREL_CENTER", n);
+    snprintf(n, sizeof n, "%d", g_opt.barrelRadius);
+    ok &= ini_put(f, "Display", "BARREL_RADIUS", n);
+    ok &= ini_put(f, "Display", "DISPLAY_MODE", g_modeNames[g_opt.mode]);
+    ok &= ini_put(f, "Display", "SHOW_FRAME", g_opt.showFrame ? "true" : "false");
+    ok &= ini_put(f, "Display", "KEEP_ACTIVE", g_opt.keepActive ? "true" : "false");
+    ok &= ini_put(f, "Display", "VSYNC", g_vsyncNames[g_opt.vsync]);
+    snprintf(n, sizeof n, "%d", g_opt.width);
+    ok &= ini_put(f, "Display", "WIDTH", g_opt.width > 0 ? n : "AUTO");
+    snprintf(n, sizeof n, "%d", g_opt.height);
+    ok &= ini_put(f, "Display", "HEIGHT", g_opt.height > 0 ? n : "AUTO");
+    ok &= ini_put(f, "Input", "BUTTONS_FROM_ONE", g_opt.buttonsFromOne ? "true" : "false");
+    ok &= ini_put(f, "Input", "KEYBOARD_BACKGROUND", g_opt.keyboardBackground ? "true" : "false");
+    ok &= ini_put(f, "Outputs", "OUTPUTS_NETWORK", g_opt.outputs ? "true" : "false");
+    char section[96];
+    wl_utf8(g_opt.section, section, sizeof section);
+    for (int i = 0; i < g_opt.count; i++)
+        ok &= ini_put(f, section, g_opt.options[i].key, g_opt.values[i]);
+    // controls.ini: only what was changed (a missing file is made by the game's first start, with its
+    // comments)
+    int controlsOk = 1;
+    for (int i = 0; i < g_opt.configCount; i++)
+        if (strcmp(g_opt.config[i].value, g_opt.config[i].was))
+            controlsOk &= ini_put(g_controls, "Config", g_opt.config[i].key, g_opt.config[i].value);
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < g_opt.bindingCount[s]; i++)
+            if (strcmp(g_opt.bindings[s][i].value, g_opt.bindings[s][i].was))
+                controlsOk &= ini_put(g_controls, g_bindingSections[s], g_opt.bindings[s][i].key, g_opt.bindings[s][i].value);
+    if (g_opt.ffbStrength != g_opt.ffbStrengthWas)
+    {
+        snprintf(n, sizeof n, "%d", g_opt.ffbStrength);
+        controlsOk &= ini_put(g_controls, "Config", "FFB_Strength", n);
+    }
+    if (g_opt.ffbInvert != g_opt.ffbInvertWas)
+        controlsOk &= ini_put(g_controls, "Config", "FFB_Invert", g_opt.ffbInvert ? "1" : "0");
+    if (strcmp(g_opt.ffbDevice, g_opt.ffbDeviceWas))
+        controlsOk &= ini_put(g_controls, "Config", "FFB_Device", g_opt.ffbDevice[0] ? g_opt.ffbDevice : "AUTO");
+    wlbind::g_rowsRead = 0; // the bindings' page reads controls.ini again
+    if (controlsOk)
+    {
+        for (int i = 0; i < g_opt.configCount; i++)
+            memcpy(g_opt.config[i].was, g_opt.config[i].value, sizeof g_opt.config[i].was);
+        for (int s = 0; s < 2; s++)
+            for (int i = 0; i < g_opt.bindingCount[s]; i++)
+                memcpy(g_opt.bindings[s][i].was, g_opt.bindings[s][i].value, sizeof g_opt.bindings[s][i].was);
+        g_opt.ffbStrengthWas = g_opt.ffbStrength;
+        g_opt.ffbInvertWas = g_opt.ffbInvert;
+        memcpy(g_opt.ffbDeviceWas, g_opt.ffbDevice, sizeof g_opt.ffbDeviceWas);
+    }
+    else if (ok)
+    {
+        char controls[MAX_PATH * 3];
+        wl_utf8(g_controls, controls, sizeof controls);
+        snprintf(g_opt.status, sizeof g_opt.status, wl_tr("Impossible d'écrire %s"), controls);
+        return;
+    }
+    snprintf(g_opt.status, sizeof g_opt.status,
+             ok ? (forGame ? wl_tr("Enregistré dans %s (ce jeu seulement)") : wl_tr("Enregistré dans %s : pris au prochain lancement du jeu"))
+                : wl_tr("Impossible d'écrire %s"),
              g_opt.fileShown);
 }
 
-// The options' window over the picker; 1 while it is open
-static int options_draw(void)
+// A list's width beside its name, as the menu's: more of the line on a narrow screen
+static float list_width(void)
 {
-    if (!g_opt.open)
-        return 0;
-    ImGuiIO &io = ImGui::GetIO();
-    if (!ImGui::IsPopupOpen("###options"))
-        ImGui::OpenPopup("###options");
-    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.75f, io.DisplaySize.y * 0.85f));
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    char name[128];
-    snprintf(name, sizeof name, "%s###options", wl_tr("Options du jeu"));
-    if (!ImGui::BeginPopupModal(name, NULL, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
-        return 1;
-    ImGui::TextUnformatted(g_opt.title);
+    float room = ImGui::GetContentRegionAvail().x;
+    return room * (room < ImGui::GetFontSize() * 30 ? 0.72f : 0.55f);
+}
+
+static void help_text(const char *text)
+{
+    ImGui::PushTextWrapPos(0.0f);
+    ImGui::TextDisabled("%s", text);
+    ImGui::PopTextWrapPos();
+}
+
+// The menu's "Affichage", without what only the running game knows (its picture's size)
+static void page_display(void)
+{
+    // linuxloader's seven choices (4:3_LETTERBOX shown as 4:3), the menu's texts; 21:9 for the games
+    // with a wide picture
+    static const int choices[] = {ASPECT_ORIGINAL,     ASPECT_4_3,      ASPECT_16_9,      ASPECT_4_3_STRETCH,
+                                  ASPECT_16_9_STRETCH, ASPECT_4_3_CROP, ASPECT_16_9_CROP, ASPECT_21_9};
+    static const char *aspectTexts[] = {WL_N("Original"),   WL_N("4:3 bandes noires"), WL_N("16:9 bandes noires"), WL_N("4:3 étiré"),
+                                        WL_N("16:9 étiré"), WL_N("4:3 recadré"),       WL_N("16:9 recadré"),       WL_N("21:9")};
+    static const char *modeTexts[MODE_COUNT] = {WL_N("Fenêtre (pixels carrés)"),           WL_N("Fenêtre étirée"),
+                                                WL_N("Plein écran"),                       WL_N("Plein écran étiré"),
+                                                WL_N("Plein écran fenêtré (sans bordure)"), WL_N("Plein écran fenêtré étiré")};
+    const int aspectCount = (int)(sizeof aspectTexts / sizeof aspectTexts[0]) - !g_opt.wide;
+    const char *aspects[sizeof aspectTexts / sizeof aspectTexts[0]], *modes[MODE_COUNT];
+    for (int i = 0; i < aspectCount; i++)
+        aspects[i] = wl_tr(aspectTexts[i]);
+    for (int i = 0; i < MODE_COUNT; i++)
+        modes[i] = wl_tr(modeTexts[i]);
+    static const int sizes[][2] = {{0, 0},      {640, 480},   {800, 600},   {1024, 768},  {1280, 720},  {1280, 1024},
+                                   {1360, 768},  {1366, 768},  {1600, 900},  {1600, 1200}, {1920, 1080}, {1920, 1440},
+                                   {2560, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}, {5120, 2160}};
+    int choice = 0;
+    for (int i = 0; i < aspectCount; i++)
+        if (choices[i] == (g_opt.aspect == ASPECT_4_3_LETTERBOX ? ASPECT_4_3 : g_opt.aspect))
+            choice = i;
+    ImGui::SetNextItemWidth(list_width());
+    if (ImGui::Combo(wl_tr("Rapport d'aspect"), &choice, aspects, aspectCount))
+        g_opt.aspect = choices[choice];
+    if (g_opt.aspect == ASPECT_4_3_CROP || g_opt.aspect == ASPECT_16_9_CROP)
+    {
+        bool bend = g_opt.cropBarrel != 0;
+        ImGui::SetNextItemWidth(list_width());
+        ImGui::SliderInt(wl_tr("Position du recadrage"), &g_opt.cropPosition, -100, 100);
+        ImGui::TextDisabled("%s", wl_tr("-100 : à gauche ou en haut, 0 : au milieu, 100 : à droite ou en bas."));
+        if (ImGui::Checkbox(wl_tr("Courber les parties coupées sur les bords"), &bend))
+            g_opt.cropBarrel = bend;
+        if (bend)
+        {
+            ImGui::SetNextItemWidth(list_width());
+            ImGui::SliderInt(wl_tr("Milieu non déformé"), &g_opt.barrelCenter, 0, 100, "%d %%");
+            ImGui::SetNextItemWidth(list_width());
+            ImGui::SliderInt(wl_tr("Rayon de courbure"), &g_opt.barrelRadius, 10, 300, "%d %%");
+            help_text(wl_tr("Toute l'image reste visible : le milieu (en pourcentage du cadre) tel que recadré, les parties que le recadrage "
+                            "couperait resserrées sur les bords comme sur un cylindre vu de face. Un petit rayon courbe fort au "
+                            "bord, un grand resserre uniformément."));
+            if (!g_opt.gdi)
+                help_text(wl_tr("Courbure seulement quand windowsloader recopie l'image (PRESENT = GDI) : ici l'image est seulement "
+                                "recadrée."));
+        }
+    }
+    help_text(wl_tr("Original : la forme de la résolution de rendu du jeu. Bandes noires : la forme du cadre, l'image entière "
+                    "dedans à sa forme. Étiré : l'image remplit le cadre, déformée. Recadré : l'image remplit le cadre à sa "
+                    "forme, coupée sur les côtés (ou en haut et en bas)."));
+    if (g_opt.wide)
+        help_text(wl_tr("Ce jeu en 16:9 et 21:9 : sa course en largeur, plus de vue sur les côtés et le HUD aux bords ; ses menus "
+                        "à sa forme au milieu. Au prochain lancement, à la résolution interne (celle de l'écran sans elle), "
+                        "21:9 à la forme de l'écran quand il est plus large."));
+    ImGui::SetNextItemWidth(list_width());
+    ImGui::Combo(wl_tr("Mode d'affichage"), &g_opt.mode, modes, MODE_COUNT);
+    help_text(wl_tr("Plein écran : l'écran passe à la taille de l'image du jeu. Plein écran fenêtré : une fenêtre sans "
+                    "bordure couvre l'écran, à la résolution du bureau. F11 ou Alt+Entrée : fenêtre / plein écran."));
+    bool showFrame = g_opt.showFrame != 0;
+    if (ImGui::Checkbox(wl_tr("Numéro de l'image dans la barre de titre"), &showFrame))
+        g_opt.showFrame = showFrame;
+    help_text(wl_tr("À côté des images par seconde : un jeu bloqué n'affiche plus d'images, son numéro ne change plus."));
+    bool keepActive = g_opt.keepActive != 0;
+    if (ImGui::Checkbox(wl_tr("Le jeu continue quand une autre fenêtre passe devant"), &keepActive))
+        g_opt.keepActive = keepActive;
+    help_text(wl_tr("Le jeu n'apprend pas que sa fenêtre a perdu la main, comme sur une borne. Décoché : certains jeux "
+                    "(Sega Rally 3, Battle Gear 4) se mettent en pause jusqu'à un clic sur leur fenêtre."));
+    const char *vsyncs[VSYNC_COUNT] = {wl_tr("Celle du jeu"), wl_tr("Toujours"), wl_tr("Jamais")};
+    ImGui::SetNextItemWidth(list_width());
+    ImGui::Combo(wl_tr("Synchronisation verticale"), &g_opt.vsync, vsyncs, VSYNC_COUNT);
+    help_text(wl_tr("Toujours : chaque image attend le rafraîchissement de l'écran, même si le jeu n'en demande pas (plus "
+                    "de déchirure, un jeu trop rapide tenu au rythme de l'écran). Direct3D 11 aussitôt, Direct3D 9 au "
+                    "prochain lancement. Gardé par « Sauvegarder » (VSYNC)."));
+    ImGui::Spacing();
+
+    char saved[32];
+    snprintf(saved, sizeof saved, "%s", wl_tr("Native"));
+    if (g_opt.width > 0)
+        snprintf(saved, sizeof saved, "%dx%d", g_opt.width, g_opt.height);
+    ImGui::SetNextItemWidth(list_width());
+    if (ImGui::BeginCombo(wl_tr("Résolution interne"), saved))
+    {
+        for (int i = 0; i < (int)(sizeof sizes / sizeof sizes[0]); i++)
+        {
+            char name[32];
+            if (sizes[i][0])
+                snprintf(name, sizeof name, "%dx%d", sizes[i][0], sizes[i][1]);
+            else
+                snprintf(name, sizeof name, "%s", wl_tr("Native"));
+            // wider than 16:9: only for the games whose wide picture was tested (wl_game_options_wide)
+            const bool ultraWide = sizes[i][0] * 9 > sizes[i][1] * 16 * 101 / 100;
+            if (ImGui::Selectable(name, sizes[i][0] == g_opt.width && sizes[i][1] == g_opt.height,
+                                  ultraWide && !g_opt.wide ? ImGuiSelectableFlags_Disabled : 0))
+            {
+                g_opt.width = sizes[i][0];
+                g_opt.height = sizes[i][1];
+            }
+            if (ultraWide && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                ImGui::SetTooltip("%s", g_opt.wide ? wl_tr("Avec le rapport d'aspect 21:9 : la course à cette largeur.")
+                                                   : wl_tr("Pas d'image plus large que 16:9 pour ce jeu."));
+        }
+        ImGui::EndCombo();
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        ImGui::SetTooltip("%s", wl_tr("Taille de calcul et de rendu du jeu, avant l'aspect et le mode.\nPrise en compte au prochain lancement."));
+    help_text(wl_tr("Prise en compte seulement par les jeux dont le module sait la changer (voir GAMES.md) ; les autres gardent la leur."));
+    ImGui::TextDisabled("%s", wl_tr("Gardé par « Sauvegarder » dans [Display] du fichier de réglages."));
+}
+
+// A game's force feedback options (FFB_...): on the force feedback page, as in the menu
+static int ffb_option(const WlGameOption *o)
+{
+    return !_strnicmp(o->key, "FFB_", 4);
+}
+
+static void game_option_row(int i);
+
+// The menu's "Options du jeu"; the boards (its serial ports) only in the game's menu, the ports
+// being known once its module runs
+static void page_game_options(void)
+{
     char section[96];
     wl_utf8(g_opt.section, section, sizeof section);
-    char where[MAX_PATH * 4];
-    snprintf(where, sizeof where, wl_tr("[%s] de %s, pour ce jeu seulement"), section, g_opt.fileShown);
-    int whereCut = ImGui::CalcTextSize(where).x > ImGui::GetContentRegionAvail().x;
-    ImGui::TextDisabled("%s", where);
-    if (whereCut && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-        hover_text(NULL, where);
+    ImGui::TextDisabled(wl_tr("[%s] de %s, pour ce jeu seulement"), section, g_opt.fileShown);
     ImGui::Separator();
-    float buttons = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().ItemSpacing.y;
-    ImGui::BeginChild("options", ImVec2(0, -buttons), ImGuiChildFlags_NavFlattened); // the keyboard and the gamepad go on to the buttons
+    if (!g_opt.count)
+        ImGui::TextUnformatted(wl_tr("Aucune option pour ce jeu."));
     for (int i = 0; i < g_opt.count; i++)
+        if (!ffb_option(&g_opt.options[i]) && !wl_controls_option(g_opt.options[i].key))
+            game_option_row(i);
+    ImGui::Spacing();
+    help_text(wl_tr("Les cartes (émulées ou une vraie carte sur un port série du PC) se choisissent dans le menu Tab du jeu : ses ports "
+                    "ne sont connus qu'une fois le jeu lancé."));
+}
+
+// A game option's row (the game options page's, the force feedback page's)
+static void game_option_row(int i)
+{
     {
         const WlGameOption *o = &g_opt.options[i];
         ImGui::PushID(i);
-        if (i == 0 && ImGui::IsWindowAppearing())
-            ImGui::SetKeyboardFocusHere();
         if (wl_game_option_widget(o, g_opt.values[i], NULL))
             g_opt.status[0] = 0;
         // Its name and value whole under the mouse (a list's box or its name cut on a narrow screen)
@@ -768,18 +1267,277 @@ static int options_draw(void)
         if (o->help)
         {
             ImGui::Indent();
-            ImGui::PushTextWrapPos(0);
-            ImGui::TextDisabled("%s", wl_tr(o->help));
-            ImGui::PopTextWrapPos();
+            help_text(wl_tr(o->help));
             ImGui::Unindent();
         }
         ImGui::Spacing();
         ImGui::PopID();
     }
+}
+
+// A section's bindings or values as text fields, their keys beside them
+static void rows_table(const char *id, IniRow *rows, int count)
+{
+    if (!count || !ImGui::BeginTable(id, 2, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg))
+        return;
+    ImGui::TableSetupColumn("##key", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+    ImGui::TableSetupColumn("##value", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+    for (int i = 0; i < count; i++)
+    {
+        ImGui::PushID(i);
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(rows[i].key);
+        ImGui::TableSetColumnIndex(1);
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::InputText("##v", rows[i].value, sizeof rows[i].value))
+            g_opt.status[0] = 0;
+        ImGui::PopID();
+    }
+    ImGui::EndTable();
+}
+
+// The bindings written by pressing (bindui.cpp, at once): the text fields not typed in take them
+static void bindings_written(void)
+{
+    for (int s = 0; s < 2; s++)
+    {
+        static IniRow fresh[PICKER_ROWS];
+        int n = ini_rows(g_controls, g_bindingSections[s], fresh, PICKER_ROWS);
+        for (int k = 0; k < n; k++)
+        {
+            int i = 0;
+            while (i < g_opt.bindingCount[s] && _stricmp(g_opt.bindings[s][i].key, fresh[k].key))
+                i++;
+            if (i == g_opt.bindingCount[s] && i < PICKER_ROWS)
+                g_opt.bindings[s][g_opt.bindingCount[s]++] = fresh[k];
+            else if (i < g_opt.bindingCount[s] && !strcmp(g_opt.bindings[s][i].value, g_opt.bindings[s][i].was))
+                g_opt.bindings[s][i] = fresh[k];
+        }
+    }
+}
+
+// bindui.cpp's host: the button numbers as the box shows them, saved or not
+static int buttons_from_one(void)
+{
+    return g_opt.buttonsFromOne;
+}
+
+// The menu's "Contrôles", from controls.ini: its devices and their bindings by pressing (bindui.cpp,
+// the menu's own page, the controllers read by pads.cpp), then the options and the bindings as text
+static void page_controls(void)
+{
+    if (g_opt.controlsFound)
+    {
+        if (!g_opt.padsOpen)
+        {
+            wl_pads_open(g_controls, (HWND)ImGui::GetMainViewport()->PlatformHandleRaw, g_iniReadOnly);
+            g_opt.padsOpen = 1;
+            wlbind::g_rowsRead = 0;
+        }
+        wlbind::g_host.input_for_key = NULL; // no game's input table: the rows of every game
+        wlbind::g_host.buttons_from_one = buttons_from_one;
+        if (!wlbind::g_rowsRead)
+            wlbind::read_rows();
+        if (wl_pads_written())
+            bindings_written();
+        ImGui::SeparatorText(wl_tr("Périphériques"));
+        WlControlDevice devices[16];
+        wlbind::devices_table(devices, 16);
+        help_text(wl_tr("« Lier » : les actions de chaque périphérique assignées en appuyant sur la touche, le bouton ou l'axe, "
+                        "écrites aussitôt dans controls.ini. Les numéros JOY sont ceux du jeu : les manettes de [ControllerGUIDs], "
+                        "puis les autres dans l'ordre de Windows."));
+        wlbind::mapping_page();
+    }
+    ImGui::SeparatorText(wl_tr("Options"));
+    if (ImGui::Checkbox(wl_tr("Numéroter les boutons à partir de 1 (comme Windows et vJoy)"), &g_opt.buttonsFromOne))
+    {
+        g_opt.status[0] = 0;
+        wlbind::g_rowsRead = 0;
+    }
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", wl_tr("controls.ini garde les numéros de SDL, qui commencent à 0 : « Bouton 1 » y est JOY0_BUTTON_0."));
+    if (ImGui::Checkbox(wl_tr("Lire le clavier en arrière-plan"), &g_opt.keyboardBackground))
+        g_opt.status[0] = 0;
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", wl_tr("Les touches (Échap d'ExitGame comprise) lues même quand la fenêtre d'un autre programme est devant, "
+                                      "comme les manettes le sont toujours."));
+    // The game's options about its controls (gameoptions.h: FIRST_GEAR), saved with the others
+    for (int i = 0; i < g_opt.count; i++)
+        if (wl_controls_option(g_opt.options[i].key))
+            game_option_row(i);
+    if (!g_opt.controlsFound)
+    {
+        ImGui::Spacing();
+        help_text(wl_tr("controls.ini n'existe pas encore : il est écrit au premier lancement d'un jeu, avec ses valeurs par défaut."));
+        return;
+    }
+    ImGui::SeparatorText(wl_tr("Zones mortes et options"));
+    for (int i = 0; i < g_opt.configCount; i++)
+    {
+        IniRow *row = &g_opt.config[i];
+        size_t len = strlen(row->key);
+        int deadZone = len > 9 && !_stricmp(row->key + len - 9, "_DeadZone");
+        int toggle = len > 7 && !_stricmp(row->key + len - 7, "_Toggle");
+        char label[96];
+        snprintf(label, sizeof label, "%s##config%d", row->key, i);
+        ImGui::SetNextItemWidth(list_width());
+        if (deadZone)
+        {
+            int value = atoi(row->value);
+            if (ImGui::SliderInt(label, &value, 0, 16000))
+                snprintf(row->value, sizeof row->value, "%d", value);
+        }
+        else if (toggle)
+        {
+            bool value = atoi(row->value) != 0;
+            if (ImGui::Checkbox(label, &value))
+                snprintf(row->value, sizeof row->value, "%d", value ? 1 : 0);
+        }
+        else if (strchr(row->value, '.'))
+        {
+            float value = (float)atof(row->value);
+            if (ImGui::InputFloat(label, &value, 0.05f, 0.1f, "%.2f"))
+                snprintf(row->value, sizeof row->value, "%.2f", value);
+        }
+        else
+        {
+            int value = atoi(row->value);
+            if (ImGui::InputInt(label, &value))
+                snprintf(row->value, sizeof row->value, "%d", value);
+        }
+    }
+    ImGui::SeparatorText(wl_tr("Assignations"));
+    help_text(wl_tr("Les entrées de chaque action, séparées par des virgules, dans la syntaxe expliquée en tête de controls.ini "
+                    "(KEY_A, JOY0_BUTTON_0, JOY0_AXIS_0...), écrites par « Sauvegarder »."));
+    for (int s = 0; s < 2; s++)
+    {
+        ImGui::PushID(s);
+        ImGui::TextDisabled("[%s]", g_bindingSections[s]);
+        rows_table("##bindings", g_opt.bindings[s], g_opt.bindingCount[s]);
+        ImGui::PopID();
+    }
+}
+
+// The menu's "Retour de force", from controls.ini's [Config]
+static void page_ffb(void)
+{
+    if (ImGui::SliderInt(wl_tr("Force"), &g_opt.ffbStrength, 0, 200, "%d %%"))
+        g_opt.status[0] = 0;
+    bool invert = g_opt.ffbInvert != 0;
+    if (ImGui::Checkbox(wl_tr("Inverser le sens"), &invert))
+    {
+        g_opt.ffbInvert = invert;
+        g_opt.status[0] = 0;
+    }
+    ImGui::SetNextItemWidth(list_width());
+    if (ImGui::InputText(wl_tr("Dispositif de retour de force"), g_opt.ffbDevice, sizeof g_opt.ffbDevice))
+        g_opt.status[0] = 0;
+    help_text(wl_tr("AUTO : le volant du joueur 1, sinon le premier dispositif à retour de force ; sinon le nom du dispositif tel que Windows le donne (« vJoy Device »)."));
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", wl_tr("Réglages enregistrés dans [Config] de controls.ini (FFB_Device, FFB_Strength, FFB_Invert)."));
+    // The game's own (its module's: the physics force feedback), kept with its options
+    int shown = 0;
+    for (int i = 0; i < g_opt.count; i++)
+        if (ffb_option(&g_opt.options[i]))
+        {
+            if (!shown++)
+            {
+                ImGui::Spacing();
+                ImGui::SeparatorText(wl_tr("Ce jeu"));
+            }
+            game_option_row(i);
+        }
+    if (shown)
+        ImGui::TextDisabled("%s", wl_tr("Gardé avec les options du jeu (« Sauvegarder » ou « Sauvegarder pour ce jeu »)."));
+}
+
+// The menu's "Sorties réseau": the server's switch, the values being the running game's
+static void page_outputs(void)
+{
+    if (ImGui::Checkbox(wl_tr("Envoyer les sorties réseau (OUTPUTS_NETWORK)"), &g_opt.outputs))
+        g_opt.status[0] = 0;
+    help_text(wl_tr("Lignes « nom = valeur » terminées par \\r, comme MAME (BackForceFeeder, MAMEHooker)."));
+}
+
+static void page_about(void)
+{
+    ImGui::Text(wl_tr("windowsloader %s %s (%d bits)"), WL_BUILD_VERSION, WL_EDITION, (int)sizeof(void *) * 8);
+    ImGui::TextUnformatted(wl_tr("Benjamin Maurin - njz3, licence GPL v3."));
+    ImGui::Spacing();
+    ImGui::TextUnformatted(wl_tr("Avec :"));
+    ImGui::BulletText("Dear ImGui, Omar Cornut (MIT)");
+    ImGui::BulletText("%s", wl_tr("MinHook, Tsuda Kageyu (BSD 2 clauses)"));
+    ImGui::BulletText("SDL3 (zlib)");
+    ImGui::Spacing();
+    ImGui::TextDisabled("%s", wl_tr("Conventions de linuxloader : controls.ini, menu Tab, mode agent."));
+}
+
+// The settings' window over the picker; 1 while it is open
+static int options_draw(void)
+{
+    if (!g_opt.open)
+        return 0;
+    ImGuiIO &io = ImGui::GetIO();
+    if (!ImGui::IsPopupOpen("###options"))
+        ImGui::OpenPopup("###options");
+    ImGui::SetNextWindowSize(ImVec2(io.DisplaySize.x * 0.85f, io.DisplaySize.y * 0.9f));
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    char name[400];
+    snprintf(name, sizeof name, "%s — %s###options", wl_tr("Options du jeu"), g_opt.title);
+    if (!ImGui::BeginPopupModal(name, NULL, ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings))
+        return 1;
+    wl_pads_update();
+    // A capture going on: the gamepad's buttons are its, not the buttons' of the window
+    if (wlbind::g_captureKeys)
+        io.ConfigFlags &= ~ImGuiConfigFlags_NavEnableGamepad;
+    else
+        io.ConfigFlags |= ImGuiConfigFlags_NavEnableGamepad;
+    char where[MAX_PATH * 4];
+    snprintf(where, sizeof where, wl_tr("Réglages : %s"), g_opt.fileShown);
+    int whereCut = ImGui::CalcTextSize(where).x > ImGui::GetContentRegionAvail().x;
+    ImGui::TextDisabled("%s", where);
+    if (whereCut && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        hover_text(NULL, where);
+    float buttons = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y * 2;
+    ImGui::BeginChild("pages", ImVec2(0, -buttons), ImGuiChildFlags_NavFlattened); // the keyboard and the gamepad go on to the buttons
+    // The menu's pages and order, without "Jeu" (the running game's): each page's name in the
+    // language shown, its ID the same in all
+    if (ImGui::BeginTabBar("pages", ImGuiTabBarFlags_FittingPolicyScroll))
+    {
+        static const struct
+        {
+            const char *name, *id;
+            void (*draw)(void);
+        } pages[] = {
+            {WL_N("Affichage"), "###display", page_display},       {WL_N("Options du jeu"), "###options", page_game_options},
+            {WL_N("Contrôles"), "###controls", page_controls},     {WL_N("Retour de force"), "###ffb", page_ffb},
+            {WL_N("Sorties réseau"), "###outputs", page_outputs}, {WL_N("À propos"), "###about", page_about},
+        };
+        for (int i = 0; i < (int)(sizeof pages / sizeof pages[0]); i++)
+        {
+            char tab[96];
+            snprintf(tab, sizeof tab, "%s%s", wl_tr(pages[i].name), pages[i].id);
+            if (ImGui::BeginTabItem(tab))
+            {
+                ImGui::BeginChild("page");
+                ImGui::PushID(i);
+                pages[i].draw();
+                ImGui::PopID();
+                ImGui::EndChild();
+                ImGui::EndTabItem();
+            }
+        }
+        ImGui::EndTabBar();
+    }
     ImGui::EndChild();
     ImGui::Separator();
-    if (ImGui::Button(wl_tr("Enregistrer")))
-        options_save();
+    if (ImGui::Button(wl_tr("Sauvegarder")))
+        options_save(0);
+    ImGui::SameLine();
+    if (ImGui::Button(wl_tr("Sauvegarder pour ce jeu")))
+        options_save(1);
     ImGui::SameLine();
     int close = ImGui::Button(wl_tr("Fermer (Échap)"));
     if (g_opt.status[0])
@@ -787,11 +1545,19 @@ static int options_draw(void)
         ImGui::SameLine();
         ImGui::TextDisabled("%s", g_opt.status);
     }
-    // Escape, or the gamepad's B, unless a field is being typed in
-    if (!ImGui::IsAnyItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
+    // Escape, or the gamepad's B, unless a field is being typed in or a list was open (its Escape
+    // closes the list alone)
+    // (its own popups not counted: the bindings' page's Escape is not the window's)
+    int focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows | ImGuiFocusedFlags_NoPopupHierarchy);
+    if (focused && g_opt.wasFocused && !ImGui::IsAnyItemActive() &&
+        (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false)))
         close = 1;
+    g_opt.wasFocused = focused;
     if (close)
     {
+        wlbind::cancel_capture();
+        wl_pads_close();
+        g_opt.padsOpen = 0;
         g_opt.open = 0;
         g_focusSelected = 1;
         g_keysFrom = GetTickCount64() + 300; // the key that closed it is not the list's
@@ -809,7 +1575,8 @@ enum
     ACT_PLAY,
     ACT_FOLDER, // Windows' folder dialog
     ACT_SETDIR, // the folder typed at the top
-    ACT_RESCAN
+    ACT_RESCAN,
+    ACT_MISSING // the missing games shown or hidden
 };
 
 // Returns 1 to quit
@@ -828,7 +1595,7 @@ static int draw(int *selected, int *action)
     ImGui::SameLine();
     ImGui::TextDisabled("  ");
     ImGui::SameLine(0, 0);
-    ImGui::TextDisabled(g_count > 1 ? wl_tr("%d jeux") : wl_tr("%d jeu"), g_count);
+    ImGui::TextDisabled(g_found > 1 ? wl_tr("%d jeux") : wl_tr("%d jeu"), g_found);
 
     // The games folder: typed in its field (Enter takes it, Escape gives the last one back) or
     // chosen in Windows' dialog; kept in [Launcher] GAMES_DIR
@@ -854,6 +1621,20 @@ static int draw(int *selected, int *action)
         ImGui::TextColored(ImVec4(0.9f, 0.45f, 0.4f, 1), wl_tr("Dossier introuvable : les jeux restent ceux de %s"), dir);
     ImGui::Separator();
 
+    // The table's games that are not in the games folder, greyed in the list: kept in [Launcher]
+    // SHOW_MISSING_GAMES
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    if (ImGui::Checkbox(wl_tr("Afficher les jeux absents"), &g_showMissing))
+    {
+        if (!g_iniReadOnly)
+            WritePrivateProfileStringW(L"Launcher", L"SHOW_MISSING_GAMES", g_showMissing ? L"true" : L"false", g_ini);
+        *action = ACT_MISSING;
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+        ImGui::SetTooltip("%s", wl_tr("Les jeux que windowsloader connaît mais qui ne sont pas dans le dossier des jeux, grisés : leur fiche "
+                                      "se lit, ils ne se lancent pas."));
+    ImGui::PopItemFlag();
+
     float footer = ImGui::GetFrameHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     if (!g_count)
@@ -877,17 +1658,48 @@ static int draw(int *selected, int *action)
                 ImGui::SetScrollHereY();
                 g_focusSelected = 0;
             }
-            int cut = ImGui::CalcTextSize(g_entries[i].label).x > ImGui::GetContentRegionAvail().x;
-            if (ImGui::Selectable(g_entries[i].label, *selected == i, ImGuiSelectableFlags_AllowDoubleClick))
+            Entry *item = &g_entries[i];
+            int cut = ImGui::CalcTextSize(item->label).x > ImGui::GetContentRegionAvail().x;
+            if (item->missing)
+                ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+            if (ImGui::Selectable(item->label, *selected == i, ImGuiSelectableFlags_AllowDoubleClick))
             {
                 *selected = i;
-                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left) && !item->missing)
                     *action = ACT_PLAY;
             }
+            if (item->missing)
+                ImGui::PopStyleColor();
             if (cut && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-                hover_text(NULL, g_entries[i].label);
+                hover_text(NULL, item->label);
             if (ImGui::IsItemFocused())
                 *selected = i;
+            // Right click: the game selected and its menu, as linuxloader's picker has it
+            if (ImGui::IsItemClicked(ImGuiMouseButton_Right))
+                *selected = i;
+            if (ImGui::BeginPopupContextItem("##menu"))
+            {
+                ImGui::BeginDisabled(item->missing != 0);
+                if (ImGui::MenuItem(wl_tr("Options du jeu")))
+                    options_open(item);
+                if (ImGui::MenuItem(wl_tr("Créer un fichier de lancement")))
+                    write_launch_file(item, i);
+                if (ImGui::MenuItem(wl_tr("Lancer le jeu")))
+                {
+                    *selected = i;
+                    *action = ACT_PLAY;
+                }
+                ImGui::Separator();
+                if (ImGui::MenuItem(wl_tr("Ouvrir le dossier du jeu")))
+                    open_path(item->folder);
+                // Its own settings file only, <short name>.ini beside windowsloader.ini
+                wchar_t own[MAX_PATH];
+                own_ini(item, own);
+                if (GetFileAttributesW(own) != INVALID_FILE_ATTRIBUTES && ImGui::MenuItem(wl_tr("Ouvrir l'ini du jeu")))
+                    open_path(own);
+                ImGui::EndDisabled();
+                ImGui::EndPopup();
+            }
             ImGui::PopID();
         }
         ImGui::PopItemFlag();
@@ -895,7 +1707,7 @@ static int draw(int *selected, int *action)
         ImGui::SameLine();
         ImGui::BeginChild("pane", ImVec2(0, avail.y - footer), ImGuiChildFlags_Borders);
         Entry *e = &g_entries[*selected];
-        if (!e->artTried)
+        if (!e->artTried && !e->missing)
             load_art(e);
         if (e->art)
         {
@@ -915,7 +1727,10 @@ static int draw(int *selected, int *action)
             color = ImVec4(0.9f, 0.45f, 0.4f, 1);
             state = wl_tr("Version non prise en charge : le jeu peut s'arrêter sur une erreur");
         }
-        ImGui::TextColored(color, "%s", state);
+        if (e->missing)
+            ImGui::TextDisabled("%s", wl_tr("Absent du dossier des jeux"));
+        else
+            ImGui::TextColored(color, "%s", state);
         ImGui::Spacing();
         char platform[128];
         // The table's texts (WL_N) in the language shown
@@ -923,7 +1738,8 @@ static int draw(int *selected, int *action)
         field(wl_tr("Plateforme"), platform);
         char versions[256];
         wl_known_versions(e->game, wl_tr("celle connue"), versions, sizeof versions);
-        field(wl_tr("Version"), e->otherVersion ? wl_tr("une autre") : e->game->version);
+        if (!e->missing)
+            field(wl_tr("Version"), e->otherVersion ? wl_tr("une autre") : e->game->version);
         field(wl_tr("Versions prises en charge"), versions);
         field(wl_tr("Dossier"), e->exeDir);
         field(wl_tr("Programme"), e->exeShown);
@@ -937,16 +1753,20 @@ static int draw(int *selected, int *action)
         }
         ImGui::Spacing();
         ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+        ImGui::BeginDisabled(e->missing != 0);
         if (ImGui::Button(wl_tr("Jouer (Entrée)")))
             *action = ACT_PLAY;
-        int optionCount;
-        if (options_of(e, &optionCount))
-        {
-            ImGui::SameLine();
-            if (ImGui::Button(wl_tr("Options du jeu (O)")))
-                options_open(e);
-        }
+        ImGui::SameLine();
+        if (ImGui::Button(wl_tr("Options du jeu (O)")))
+            options_open(e);
+        ImGui::EndDisabled();
         ImGui::PopItemFlag();
+        if (g_launchStatus[0] && g_launchStatusFor == *selected)
+        {
+            ImGui::PushTextWrapPos(0);
+            ImGui::TextDisabled("%s", g_launchStatus);
+            ImGui::PopTextWrapPos();
+        }
         ImGui::EndChild();
     }
 
@@ -985,7 +1805,7 @@ static int draw(int *selected, int *action)
     }
     ImGui::PopItemFlag();
     ImGui::SameLine();
-    const char *keys = wl_tr("Entrée : jouer   Flèches : choisir   O : options du jeu");
+    const char *keys = wl_tr("Entrée : jouer   Flèches : choisir   O : options du jeu   Clic droit : menu");
     int keysCut = ImGui::CalcTextSize(keys).x > ImGui::GetContentRegionAvail().x;
     ImGui::TextDisabled("  %s", keys);
     if (keysCut && ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
@@ -1017,9 +1837,15 @@ static int draw(int *selected, int *action)
         ImGui::EndPopup();
     }
     int options = options_draw();
+    // The list's menu open, or closed this frame (its Escape or Enter is its own)
+    static int menuBefore;
+    int menu = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+    int menuNow = menu;
+    menu |= menuBefore;
+    menuBefore = menuNow;
     ImGui::End();
 
-    if (message || options || fieldUsed || GetTickCount64() < g_keysFrom)
+    if (message || options || menu || fieldUsed || GetTickCount64() < g_keysFrom)
         return quit;
     if (g_count && (ImGui::IsKeyPressed(ImGuiKey_O, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceUp, false)))
     {
@@ -1033,7 +1859,7 @@ static int draw(int *selected, int *action)
         *action = ACT_RESCAN;
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_F9, false))
         quit = 1;
-    if (*action == ACT_PLAY && !g_count)
+    if (*action == ACT_PLAY && (!g_count || g_entries[*selected].missing))
         *action = ACT_NONE;
     return quit;
 }
@@ -1057,10 +1883,18 @@ int wl_picker_run(void)
     // With a write folder ([Paths] WRITE_DIR), its windowsloader.ini is the one read and written,
     // the log there too
     wcscpy_s(g_logDir, MAX_PATH, g_selfDir);
+    swprintf(g_controls, MAX_PATH, L"%s\\controls.ini", g_selfDir);
     wchar_t root[MAX_PATH];
     int write = wl_write_dir_root(g_selfDir, NULL, g_ini, root, MAX_PATH);
     if (write > 0 && wl_write_dir_file(root, L"windowsloader.ini", g_ini, MAX_PATH) < 0)
         write = -3;
+    // controls.ini too, as the launcher does at a game's start: when it cannot be copied there, both
+    // files are read in their first place
+    if (write > 0 && wl_write_dir_file(root, L"controls.ini", g_controls, MAX_PATH) < 0)
+    {
+        write = -3;
+        swprintf(g_ini, MAX_PATH, L"%s\\windowsloader.ini", g_selfDir);
+    }
     if (write > 0)
         wcscpy_s(g_logDir, MAX_PATH, root);
     else if (write < 0)
@@ -1071,6 +1905,13 @@ int wl_picker_run(void)
     GetPrivateProfileStringW(L"Launcher", L"LANGUAGE", L"AUTO", language, 16, g_ini);
     wl_utf8(language, setting, sizeof setting);
     g_log = wl_log_setting(g_ini) != 0;
+    {
+        wchar_t v[16];
+        char u[16];
+        GetPrivateProfileStringW(L"Launcher", L"SHOW_MISSING_GAMES", L"", v, 16, g_ini);
+        wl_utf8(v, u, sizeof u);
+        g_showMissing = wl_parse_bool(u, 0) != 0;
+    }
     wl_lang_init(g_selfDir, setting, NULL);
 
     // Started from the Explorer, the console is ours alone: it goes away
@@ -1186,8 +2027,17 @@ int wl_picker_run(void)
             wchar_t typed[MAX_PATH];
             set_games_dir(wide(g_dirEdit, typed, MAX_PATH));
         }
-        else if (action == ACT_RESCAN)
+        else if (action == ACT_RESCAN || action == ACT_MISSING)
+        {
+            // The same game kept selected, when it is still listed
+            char label[sizeof g_entries[0].label] = "";
+            if (selected < g_count)
+                snprintf(label, sizeof label, "%s", g_entries[selected].label);
             scan_games();
+            for (int i = 0; i < g_count; i++)
+                if (!strcmp(g_entries[i].label, label))
+                    selected = i;
+        }
     }
 
     free_entries();

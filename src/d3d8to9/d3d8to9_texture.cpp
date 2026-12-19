@@ -4,6 +4,7 @@
  */
 
 #include "d3d8to9.hpp"
+#include "d3d8to9_scale.hpp" // windowsloader
 
 Direct3DTexture8::Direct3DTexture8(Direct3DDevice8 *Device, IDirect3DTexture9 *ProxyInterface) :
 	Device(Device), ProxyInterface(ProxyInterface)
@@ -107,6 +108,8 @@ HRESULT STDMETHODCALLTYPE Direct3DTexture8::GetLevelDesc(UINT Level, D3DSURFACE_
 	const HRESULT hr = ProxyInterface->GetLevelDesc(Level, &SurfaceDesc);
 	if (FAILED(hr))
 		return hr;
+	if (SurfaceDesc.Usage & (D3DUSAGE_RENDERTARGET | D3DUSAGE_DEPTHSTENCIL))
+		wl_rs_desc(SurfaceDesc.Width, SurfaceDesc.Height); // windowsloader: its size as the game made it
 
 	ConvertSurfaceDesc(SurfaceDesc, *pDesc);
 

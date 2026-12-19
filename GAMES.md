@@ -16,7 +16,8 @@ common to all games; the open points and known bugs are in [NOTES.md](NOTES.md).
   or its picture. "To confirm": the copies at hand do not settle it.
 - **Force feedback**, in the table, says where it comes from: *game's torque* (the game computes the force),
   *Sega servoboard* and *drive board, simulated* (the cabinet's board is emulated), *position servo* (the game
-  holds the wheel in a position) or *DirectInput effects*. The general settings are in README.md.
+  holds the wheel in a position) or *DirectInput effects*; *physics*: effects worked out from the car's
+  physics added, an option of the game's. The general settings are in README.md.
 - **Local link**: the most cabinets `LINK` takes. Links were checked with two real cabinets, unless the sheet
   says otherwise.
 - **Link settings**, for all games: the same `LINK = address,address` line on every PC, cabinet 1 first,
@@ -63,11 +64,11 @@ common to all games; the open points and known bugs are in [NOTES.md](NOTES.md).
 | [GTI Club: Supermini Festa!](#gti-club-supermini-festa-gticlub3) | `gticlub3` | Konami PC, 2008 | 1360x768 | plays | game's torque | 8 | — |
 | [Road Fighters 3D](#road-fighters-3d-rf3d) | `rf3d` | Konami PC, 2010 | 1920x1080 (to confirm) | plays | game's torque | 4 | — |
 | [Thrill Drive 4: Crazy Streets](#thrill-drive-4-crazy-streets-td4) | `td4` | Konami PC, 2007 | 640x480 | plays | game's torque and vibration | — | — |
-| [The Fast and the Furious](#the-fast-and-the-furious-fnf) | `fnf` | Raw Thrills PC, 2004 | 640x480 | plays | game's torque | 8 | card profiles |
-| [The Fast and the Furious Drift](#the-fast-and-the-furious-drift-fnfdrift) | `fnfdrift` | Raw Thrills PC, 2007 | 640x480 | plays | game's torque | 8 | card profiles |
+| [The Fast and the Furious](#the-fast-and-the-furious-fnf) | `fnf` | Raw Thrills PC, 2004 | 640x480 | plays | game's torque, physics | 8 | card profiles |
+| [The Fast and the Furious Drift](#the-fast-and-the-furious-drift-fnfdrift) | `fnfdrift` | Raw Thrills PC, 2007 | 640x480 | plays | game's torque, physics | 8 | card profiles |
 | [The Fast and the Furious Super Bikes](#the-fast-and-the-furious-super-bikes-fnfsb) | `fnfsb` | Raw Thrills PC, 2006 | 640x480 | plays | none | 8 | — |
 | [The Fast and the Furious Super Bikes 2](#the-fast-and-the-furious-super-bikes-2-fnfsb2) | `fnfsb2` | Raw Thrills PC, 2010 | 1366x768 | plays | none | 8 | — |
-| [The Fast and the Furious SuperCars](#the-fast-and-the-furious-supercars-fnfsc) | `fnfsc` | Raw Thrills PC, 2010 | 1360x768 | plays | game's torque | 8 | card profiles |
+| [The Fast and the Furious SuperCars](#the-fast-and-the-furious-supercars-fnfsc) | `fnfsc` | Raw Thrills PC, 2010 | 1360x768 | plays | game's torque, physics | 8 | card profiles |
 | [Nicktoons Nitro Racing](#nicktoons-nitro-racing-nicktoons) | `nicktoons` | Raw Thrills PC, 2009 | 640x480 | plays | game's torque | 8 | — |
 | [H2Overdrive](#h2overdrive-h2overdrive) | `h2overdrive` | Raw Thrills PC, 2009 | 1360x768 | plays | game's torque | 8 | — |
 | [Dirty Drivin'](#dirty-drivin-dirtydrivin) | `dirtydrivin` | Raw Thrills PC, 2011 | 1360x768 | plays | game's torque | 8 | card profiles |
@@ -1665,7 +1666,9 @@ has a 4-position gear lever, GearUp and GearDown move a position kept by windows
 start.
 
 **Force feedback.** Computed by each game that has a motor. These games have no force option of their own: the
-strength, the direction and the gain are the general ones (`FFB_Strength`, `FFB_Invert`, `FFB_GAIN_CONSTANT`).
+strength, the direction and the gain are the general ones (`FFB_Strength`, `FFB_Invert`, `FFB_GAIN_CONSTANT`). The Fast and the
+Furious, Drift and SuperCars can add effects from their car's physics (`FFB_PHYSICS`, see their sheets; the spring,
+the damper and the vibration then use `FFB_GAIN_SPRING`, `FFB_GAIN_DAMPER`, `FFB_GAIN_SINE`).
 
 **Link.** Up to 8 cabinets. Put the same `LINK = address,address` line in
 each PC's `[Game.<short name>]` section, cabinet 1 first, or `LINK = AUTO`: the cabinets find each other by a
@@ -1692,6 +1695,8 @@ cabinet: solo race, linked race, every input in the game's switch test (simulate
 
 **Native resolution**: 640x480.
 
+**Internal resolution and wide screen**: the Tab menu's Internal resolution (`[Display] WIDTH`, `HEIGHT`) draws the game larger while it keeps its own size: the frames are made at that size by the Direct3D 8 layer, its 2D (menus, HUD) placed in them, at the game's shape (4:3; a wider size falls back to its shape). With the aspect ratio 16:9 or 21:9 (`[Display] ASPECT_RATIO`, taken at the next start): the game drawn at that shape (the internal resolution's height, the screen's when none is set; 21:9 the size's own shape when wider than 2.2:1, such as 3440x1440), the menus and loading screens at the game's shape in the middle with black bars, the race shows more on the sides (Hor+), from the start's countdown to the finish (its demo's too; its results, drawn over the race it keeps drawing behind them, at the game's shape), and the HUD's left and right pieces move out to the screen's edges. Tested at 1920x1440, 2560x1440 and 3440x1440.
+
 **Own options** (`[Game.fnf]`)
 
 | Option | Values (default) | What it does |
@@ -1701,6 +1706,9 @@ cabinet: solo race, linked race, every input in the game's switch test (simulate
 | `AIME_ACCESS_CODE` | 20 digits (empty) | The emulated Aime card's number |
 | Card reader: `CARD_READER`, `CARD_READER_DEVICE` | `EMULATED`, `PCSC`, `PN532`, `SEGA`, `PICO` (`EMULATED`); reader's name or port (empty) | The emulated card, or a real reader |
 | `ARCSERVER` | host:port (empty) | The server that keeps the profiles; empty: this PC only |
+| `FFB_PHYSICS` | `true`, `false` (`false`) | Physics force feedback: effects read from the car added to the game's force (see Force feedback) |
+| `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
+| `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
 | `FIRST_GEAR` | `true`, `false` (`false`) | On the controls page: the lever in 1st at the game's start and at each race's start. Off, in neutral at the start, as on the cabinet |
 
 **Controls**
@@ -1732,14 +1740,26 @@ cabinet: solo race, linked race, every input in the game's switch test (simulate
 Read from the JAMMA USB board's reports (0x80 switches, 0xA0 pedals, 0xC0 wheel, buttons and gears, 0xE0 DIP
 switches). The game's developer keyboard is off.
 
-**Force feedback**: computed by the game. No option of its own: the general settings apply.
+**Force feedback**: computed by the game, a centring of the wheel by its position (the same at any speed), nothing of
+the road or the knocks. With `FFB_PHYSICS` (rawthrills_ffb.cpp, as linuxloader's Cruis'n Blast's) effects read from
+the player's car 100 times a second are added, in the player's race from the start's countdown: the steering's weight
+(a spring and a damper growing with the speed and the cornering, the game's own centring scaled with the speed too,
+lighter on grass and dirt, gone in the air), the counter-steer in a
+slide (the spring's centre moved there, the tyres' scrub), the ground (asphalt's grain, other hard ground, grass and
+dirt under each wheel, pulling to the side that is in them), each wheel's knocks on kerbs and bumps (a front wheel's jerking the steering to its side), the engine's revs, the
+rev limiter (a rumble at 12 to 50 Hz by the revs; revving at the start's countdown rocks the wheel to the left and
+shakes it, the wheel heavily damped standing), a knock at each gear change, the
+boosts (double gas, the start's: a shake while they last; the nitro: a kick, then a strong shake), the knocks on walls and cars from their side (a car's or a wall's
+contact a heavy shove, some 200 ms), the things of the track hit (hydrants, lamps, barriers, cones: the game's own count, a thud from their side by their weight), light knocks (brushes), a car or a wall pushing from the side (the wheel pushed with it), a scrape along a wall
+and the landings. `FFB_PHYSICS_*` set each group's strength. Off by default. Tried in the agent mode only (the effects
+logged), not yet on a wheel.
 
 **Link**: local: up to 8 cabinets, UDP 47916. The machine ID and the networking switch are the JAMMA board's
 DIP switches (1 to 3 and 8), set from `CABINET`. Raced with two cabinets; with four on one PC, the four
 players see each other, but a four-player race was not obtained. Online: ArcServer, for the card profiles
 only.
 
-**Lamps and outputs**: none exported.
+**Lamps and outputs**: its JAMMA USB board's lamps, named in the menu as its Lamp Test names them: `lamp0` to `lamp4` are 1 Lamp, 2 Lamp, 3 Lamp (the view buttons 1 to 3), Tunes Lamp and Start Lamp, also sent as `LampView1`, `LampView2`, `LampView3`, `LampTunes`, `LampStart` (0 or 1). Checked on a PC only (attract mode and coin-up).
 
 **Known limits**
 
@@ -1754,6 +1774,8 @@ linked race, force feedback in the right direction, inputs in the switch test.
 
 **Native resolution**: 640x480.
 
+**Internal resolution and wide screen**: the Tab menu's Internal resolution (`[Display] WIDTH`, `HEIGHT`) draws the game larger while it keeps its own size: the frames are made at that size by the Direct3D 8 layer, its 2D (menus, HUD) placed in them, at the game's shape (4:3; a wider size falls back to its shape). With the aspect ratio 16:9 or 21:9 (`[Display] ASPECT_RATIO`, taken at the next start): the game drawn at that shape (the internal resolution's height, the screen's when none is set; 21:9 the size's own shape when wider than 2.2:1, such as 3440x1440), the menus and loading screens at the game's shape in the middle with black bars, the race shows more on the sides (Hor+), from the start's countdown to the finish (its demo's too; its results, drawn over the race it keeps drawing behind them, at the game's shape), and the HUD's left and right pieces move out to the screen's edges. Tested at 1920x1440, 2560x1440 and 3440x1440.
+
 **Own options** (`[Game.fnfdrift]`)
 
 | Option | Values (default) | What it does |
@@ -1763,6 +1785,9 @@ linked race, force feedback in the right direction, inputs in the switch test.
 | `AIME_ACCESS_CODE` | 20 digits (empty) | The emulated Aime card's number |
 | Card reader: `CARD_READER`, `CARD_READER_DEVICE` | `EMULATED`, `PCSC`, `PN532`, `SEGA`, `PICO` (`EMULATED`); reader's name or port (empty) | The emulated card, or a real reader |
 | `ARCSERVER` | host:port (empty) | The server that keeps the profiles; empty: this PC only |
+| `FFB_PHYSICS` | `true`, `false` (`false`) | Physics force feedback: effects read from the car added to the game's force (see Force feedback) |
+| `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
+| `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
 | `FIRST_GEAR` | `true`, `false` (`false`) | On the controls page: the lever in 1st at the game's start and at each race's start. Off, in neutral at the start, as on the cabinet |
 
 **Controls**
@@ -1794,13 +1819,26 @@ linked race, force feedback in the right direction, inputs in the switch test.
 Read from the JAMMA USB board's reports. The lever has 4 positions, as on the cabinet (the program's `-6speed` switch, not used
 by the cabinet, is not supported).
 
-**Force feedback**: computed by the game. No option of its own: the general settings apply.
+**Force feedback**: computed by the game, a centring of the wheel by its position (the same at any speed), nothing of
+the road or the knocks. With `FFB_PHYSICS` (rawthrills_ffb.cpp, as linuxloader's Cruis'n Blast's) effects read from
+the player's car 100 times a second are added, in the player's race from the start's countdown: the steering's weight
+(a spring and a damper growing with the speed and the cornering, the game's own centring scaled with the speed too,
+lighter on grass and dirt, gone in the air), the counter-steer in a
+slide (the spring's centre moved there, the tyres' scrub), the ground (asphalt's grain, other hard ground, grass and
+dirt), each wheel's knocks on kerbs and bumps (a front wheel's jerking the steering to its side), the engine's revs, the
+rev limiter (a rumble at 12 to 50 Hz by the revs; revving at the start's countdown rocks the wheel to the left and
+shakes it, the wheel heavily damped standing), a knock at each gear change, the
+boosts (double gas, the start's: a shake while they last; the nitro: a kick, then a strong shake), the knocks on walls and cars from their side (a car's or a wall's
+contact a heavy shove, some 200 ms), the things of the track hit (hydrants, lamps, barriers, cones: the game's own count, a thud from their side), light knocks (brushes), a car or a wall pushing from the side (the wheel pushed with it), a scrape along a wall
+and the landings. `FFB_PHYSICS_*` set each group's strength. Off by default. Tried in the agent mode only (the effects
+logged), not yet on a wheel.
+Drift 3.09 (CRC 0xCD0B374B) reads its car elsewhere: no physics force feedback.
 
 **Link**: local: up to 8 cabinets, UDP 46948 (4370 is opened too). The machine ID and the networking switch
 are the JAMMA board's DIP switches, set from `CABINET`; windowsloader puts back their reading, removed in the
 known copy. Raced with two cabinets. Online: ArcServer, for the card profiles only.
 
-**Lamps and outputs**: none exported.
+**Lamps and outputs**: its JAMMA USB board's lamps, named in the menu as its Lamp Test names them: `lamp0` to `lamp4` are View1, View2, View3, Start and Music Lamp, also sent as `LampView1`, `LampView2`, `LampView3`, `LampStart`, `LampTunes` (0 or 1). Its LED Test (speedometer, brake, tailpipe) drives nothing the game reads: no LEDs exported. Checked on a PC only.
 
 **Known limits**
 
@@ -1925,6 +1963,8 @@ cabinet: solo race, linked race, inputs in the switch test.
 
 **Native resolution**: 1360x768.
 
+**Internal resolution and wide screen**: the Tab menu's Internal resolution (`[Display] WIDTH`, `HEIGHT`) draws the game larger while it keeps its own size: the frames are made at that size by the Direct3D 8 layer, its 2D (menus, HUD) placed in them, at the game's shape (16:9; a wider size falls back to its shape). With the aspect ratio 16:9 or 21:9 (`[Display] ASPECT_RATIO`, taken at the next start): the game drawn at that shape (the internal resolution's height, the screen's when none is set; 21:9 the size's own shape when wider than 2.2:1, such as 3440x1440), the menus and loading screens at the game's shape in the middle with black bars, the race shows more on the sides (Hor+), from the start's countdown to the finish (its demo's too), and the HUD's left and right pieces move out to the screen's edges. Tested at 1920x1440, 2560x1440 and 3440x1440. Its `-stretch` device, 1920x1080 with the picture in its top left corner, is then made at the picture's size; a `-res` argument of its own leaves the size to the game.
+
 **Own options** (`[Game.fnfsc]`)
 
 | Option | Values (default) | What it does |
@@ -1934,6 +1974,9 @@ cabinet: solo race, linked race, inputs in the switch test.
 | `AIME_ACCESS_CODE` | 20 digits (empty) | The emulated Aime card's number |
 | Card reader: `CARD_READER`, `CARD_READER_DEVICE` | `EMULATED`, `PCSC`, `PN532`, `SEGA`, `PICO` (`EMULATED`); reader's name or port (empty) | The emulated card, or a real reader |
 | `ARCSERVER` | host:port (empty) | The server that keeps the profiles; empty: this PC only |
+| `FFB_PHYSICS` | `true`, `false` (`false`) | Physics force feedback: effects read from the car added to the game's force (see Force feedback) |
+| `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
+| `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
 | `FIRST_GEAR` | `true`, `false` (`false`) | On the controls page: the lever in 1st at the game's start and at each race's start. Off, in neutral at the start, as on the cabinet |
 
 **Controls**
@@ -1964,13 +2007,25 @@ cabinet: solo race, linked race, inputs in the switch test.
 
 Given every 4 ms to the game's `SetControl(code, value)` function, in place of its H2O USB board.
 
-**Force feedback**: computed by the game. No option of its own: the general settings apply.
+**Force feedback**: computed by the game, a centring of the wheel by its position (the same at any speed), nothing of
+the road or the knocks. With `FFB_PHYSICS` (rawthrills_ffb.cpp, as linuxloader's Cruis'n Blast's) effects read from
+the player's car 100 times a second are added, in the player's race from the start's countdown: the steering's weight
+(a spring and a damper growing with the speed and the cornering, the game's own centring scaled with the speed too,
+lighter on grass and dirt, gone in the air), the counter-steer in a
+slide (the spring's centre moved there, the tyres' scrub), the ground (asphalt's grain, other hard ground, grass and
+dirt), each wheel's knocks on kerbs and bumps (a front wheel's jerking the steering to its side), the engine's revs, the
+rev limiter (a rumble at 12 to 50 Hz by the revs; revving at the start's countdown rocks the wheel to the left and
+shakes it, the wheel heavily damped standing), a knock at each gear change, the
+boosts (double gas, the start's: a shake while they last; the nitro: a kick, then a strong shake), the knocks on walls and cars from their side (a car's or a wall's
+contact a heavy shove, some 200 ms), the things of the track hit (hydrants, lamps, barriers, cones: the game's own count, a thud from their side), light knocks (brushes), a car or a wall pushing from the side (the wheel pushed with it), a scrape along a wall
+and the landings. `FFB_PHYSICS_*` set each group's strength. Off by default. Tried in the agent mode only (the effects
+logged), not yet on a wheel.
 
 **Link**: local: up to 8 cabinets, UDP 46948. "Current Machine ID" and "Network enabled" of the game's `prefs`
 file are read as `CABINET` gives them, the file left as it is. One cabinet starts, the others join on "JOIN IN
 NOW!". Raced with two cabinets, and with four on one PC. Online: ArcServer, for the card profiles only.
 
-**Lamps and outputs**: none exported.
+**Lamps and outputs**: its lights, given to the H2O board through `SetControl` (a mask and each light's brightness), named in the menu as its Lamp Test names them: `lamp0` to `lamp15` are View1, View2, View3, Start, Music, Top Lights 1-3, Leader, Seat, Pedestal 1-3, Top Speaker, Keypad and Seatback. Each is also sent as `LampView1`, `LampView2`, `LampView3`, `LampStart`, `LampTunes`, `LampTop1` to `LampTop3`, `LampLeader`, `LampSeat`, `LampPedestal1` to `LampPedestal3`, `LampTopSpeaker`, `LampKeypad`, `LampSeatback` (0 or 1: 1 from half its brightness on, as Super Bikes 2's), and its brightness as `brightView1` … `brightSeatback` (0 to 255). Its tachometer and speedometer LEDs (the serial LED display) are not exported yet. Checked on a PC only.
 
 **Known limits**
 

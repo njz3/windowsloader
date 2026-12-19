@@ -137,7 +137,7 @@ static volatile LONG g_keepActive = 1; // [Display] KEEP_ACTIVE: the game never 
 static int g_hideCursor = 1;           // [Display] HIDE_CURSOR: no mouse pointer over a full screen picture
 static int g_keepFront;                // [Display] KEEP_FRONT: the window put back in front for the whole game
 
-static const char *g_aspectNames[WL_ASPECT_COUNT] = {"ORIGINAL", "4:3", "16:9", "4:3_LETTERBOX", "4:3_STRETCH", "16:9_STRETCH", "4:3_CROP", "16:9_CROP"};
+static const char *g_aspectNames[WL_ASPECT_COUNT] = {"ORIGINAL", "4:3", "16:9", "4:3_LETTERBOX", "4:3_STRETCH", "16:9_STRETCH", "4:3_CROP", "16:9_CROP", "21:9"};
 static const char *g_modeNames[WL_MODE_COUNT] = {"WINDOW", "WINDOW_STRETCH", "FULLSCREEN", "FULLSCREEN_STRETCH", "BORDERLESS", "BORDERLESS_STRETCH"};
 
 // ------------------------------------------------------------------------------
@@ -163,7 +163,9 @@ static const char *g_defaults =
     "# Shape of the picture: ORIGINAL (the game's render resolution); 4:3 or 16:9 (that frame, the picture\r\n"
     "# whole inside at its own shape, black bars where the shapes differ; 4:3_LETTERBOX is 4:3); 4:3_STRETCH\r\n"
     "# or 16:9_STRETCH (the picture fills the frame, deformed); 4:3_CROP or 16:9_CROP (the picture fills the\r\n"
-    "# frame, cut on the sides or above and below). Default: ORIGINAL\r\n"
+    "# frame, cut on the sides or above and below); 21:9 (that frame, the picture inside: the games with a\r\n"
+    "# wide picture draw their race at 16:9 or 21:9 wide, more of it on the sides; the screen's own shape\r\n"
+    "# when it is wider than 2.2:1). Default: ORIGINAL\r\n"
     "ASPECT_RATIO = ORIGINAL\r\n"
     "\r\n"
     "# The part a cropped aspect ratio keeps: -100 (left or top) to 100 (right or bottom), 0 the middle.\r\n"
@@ -583,6 +585,18 @@ int wl_display_internal_supported(void)
     return g_internalSupported;
 }
 
+static int g_wideSupported;
+
+void wl_display_set_wide_supported(int supported)
+{
+    g_wideSupported = supported;
+}
+
+int wl_display_wide_supported(void)
+{
+    return g_wideSupported;
+}
+
 void wl_display_internal(int *width, int *height)
 {
     *width = g_width;
@@ -628,10 +642,14 @@ static int placed(void)
 static double frame_aspect(void)
 {
     int a = g_aspect;
+    if (a == WL_ASPECT_21_9 && !g_wideSupported) // the setting shared with a wide game: 16:9 here
+        a = WL_ASPECT_16_9;
     if (a == WL_ASPECT_4_3 || a == WL_ASPECT_4_3_LETTERBOX || a == WL_ASPECT_4_3_STRETCH || a == WL_ASPECT_4_3_CROP)
         return 4.0 / 3.0;
     if (a == WL_ASPECT_16_9 || a == WL_ASPECT_16_9_STRETCH || a == WL_ASPECT_16_9_CROP)
         return 16.0 / 9.0;
+    if (a == WL_ASPECT_21_9) // an ultra wide picture at its own shape (3440x1440's 2.39), else 64:27
+        return g_bbH > 0 && g_bbW > 2.2 * g_bbH ? (double)g_bbW / g_bbH : 64.0 / 27.0;
     return g_bbH > 0 ? (double)g_bbW / g_bbH : 16.0 / 9.0;
 }
 
@@ -648,7 +666,7 @@ enum
 static int view_kind(void)
 {
     int a = g_aspect;
-    if (a == WL_ASPECT_4_3 || a == WL_ASPECT_16_9 || a == WL_ASPECT_4_3_LETTERBOX)
+    if (a == WL_ASPECT_4_3 || a == WL_ASPECT_16_9 || a == WL_ASPECT_4_3_LETTERBOX || a == WL_ASPECT_21_9)
         return VIEW_FIT;
     if (a != WL_ASPECT_4_3_CROP && a != WL_ASPECT_16_9_CROP)
         return VIEW_FILL;

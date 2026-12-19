@@ -4,6 +4,7 @@
  */
 
 #include "d3d8to9.hpp"
+#include "d3d8to9_scale.hpp" // windowsloader
 
 Direct3DVertexBuffer8::Direct3DVertexBuffer8(Direct3DDevice8 *Device, IDirect3DVertexBuffer9 *ProxyInterface) :
 	Device(Device), ProxyInterface(ProxyInterface)
@@ -97,10 +98,50 @@ HRESULT STDMETHODCALLTYPE Direct3DVertexBuffer8::Lock(UINT OffsetToLock, UINT Si
 		}
 	}
 
+	// windowsloader: in wide screen, a write only dynamic buffer written through a copy of it, the
+	// buffer locked whole (its locks inside another counted), the part written copied to it at the
+	// last Unlock; the copy read at its draws (wl_rs_draw_begin)
+	D3DVERTEXBUFFER_DESC Desc;
+	if (wl_rs_wide() && ppbData != nullptr && (LockDepth > 0 || ((Flags & D3DLOCK_READONLY) == 0 && SUCCEEDED(ProxyInterface->GetDesc(&Desc)) &&
+		(Desc.Usage & (D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY)) == (D3DUSAGE_DYNAMIC | D3DUSAGE_WRITEONLY))))
+	{
+		const UINT Size = LockDepth > 0 ? (UINT)Shadow.size() : Desc.Size;
+		if (OffsetToLock >= Size)
+			return D3DERR_INVALIDCALL;
+		if (SizeToLock == 0 || OffsetToLock + SizeToLock > Size)
+			SizeToLock = Size - OffsetToLock;
+		if (LockDepth == 0)
+		{
+			void *Data = nullptr;
+			const HRESULT hr = ProxyInterface->Lock(0, 0, &Data, Flags);
+			if (FAILED(hr))
+				return hr;
+			if (Shadow.size() != Size)
+				Shadow.assign(Size, 0);
+			Locked = static_cast<BYTE *>(Data);
+			DirtyBegin = OffsetToLock, DirtyEnd = OffsetToLock + SizeToLock;
+		}
+		else
+		{
+			DirtyBegin = OffsetToLock < DirtyBegin ? OffsetToLock : DirtyBegin;
+			DirtyEnd = OffsetToLock + SizeToLock > DirtyEnd ? OffsetToLock + SizeToLock : DirtyEnd;
+		}
+		LockDepth++;
+		*ppbData = Shadow.data() + OffsetToLock;
+		return D3D_OK;
+	}
+
 	return ProxyInterface->Lock(OffsetToLock, SizeToLock, reinterpret_cast<void **>(ppbData), Flags);
 }
 HRESULT STDMETHODCALLTYPE Direct3DVertexBuffer8::Unlock()
 {
+	if (LockDepth > 0) // windowsloader
+	{
+		if (--LockDepth > 0)
+			return D3D_OK;
+		memcpy(Locked + DirtyBegin, Shadow.data() + DirtyBegin, DirtyEnd - DirtyBegin);
+		Locked = nullptr;
+	}
 	return ProxyInterface->Unlock();
 }
 HRESULT STDMETHODCALLTYPE Direct3DVertexBuffer8::GetDesc(D3DVERTEXBUFFER_DESC *pDesc)

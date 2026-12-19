@@ -53,6 +53,9 @@ struct WlGameOption
 
 // A table by its name ("bg4", "mkdx105"): NULL, *count 0, for none
 const WlGameOption *wl_game_options_table(const char *id, int *count);
+// 1 for the table of the games with a wide picture (rawthrills.cpp's The Fast and the Furious, Drift,
+// SuperCars: their race at [Display] ASPECT_RATIO 16:9 and 21:9 wide)
+int wl_game_options_wide(const WlGameOption *table);
 // The table of a game of the picker's list (gamelist.h): its short name and version; NULL for none
 const char *wl_game_options_table_of(const char *name, const char *version);
 

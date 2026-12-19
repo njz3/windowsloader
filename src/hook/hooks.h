@@ -251,6 +251,13 @@ void wl_window_hooks(void);
 // a Direct3D 9 back buffer of 0x0 then that small. 1 and the size when known
 int wl_window_asked_client(HWND wnd, int *width, int *height);
 void wl_d3d8_hooks(void);
+// A Direct3D 8 game (played on Direct3D 9) drawn at width x height instead of its own gameW x gameH,
+// at its own shape: its back buffer and the targets of its size made larger, what it draws placed
+// in them (d3d8to9_scale.cpp; 32 bits). Before the game makes its device. race: wide screen, the
+// game's race (1; 2: its start and finish, in the frames drawing a 3D view through its whole
+// picture) drawn as wide as width x height when that is wider than the game's shape, its HUD's
+// sides at the edges; its menus at its shape in the middle (nullptr: always its shape)
+void wl_d3d8_render_scale(int gameW, int gameH, int width, int height, int (*race)(void));
 void wl_d3d9_hooks(void);
 // A Reset with the device's own settings, the device not lost, not made (d3d9hook.cpp)
 void wl_d3d9_keep_same_reset(void);

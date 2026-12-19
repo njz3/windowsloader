@@ -84,9 +84,12 @@ add_executable(wl_launcher
     src/launcher/debugstart.cpp
     src/launcher/gamelist.cpp
     src/launcher/picker.cpp
+    src/launcher/pads.cpp
     src/launcher/writedir.cpp
     src/launcher/launcher.rc
     src/common/lang.cpp
+    src/common/controlsini.cpp
+    src/common/bindui.cpp
     src/common/gameoptions.cpp
     src/common/filecrc.cpp
     src/imgui/imgui.cpp
@@ -102,7 +105,10 @@ target_include_directories(wl_launcher PRIVATE src/common src/imgui ${WL_GENERAT
 add_dependencies(wl_launcher wl_build_version)
 target_compile_definitions(wl_launcher PRIVATE ${WL_C_DEFINES} UNICODE _UNICODE)
 target_compile_options(wl_launcher PRIVATE ${WL_C_FLAGS})
-target_link_libraries(wl_launcher PRIVATE d3d11 dxgi d3dcompiler windowscodecs ole32 dwmapi imm32 shell32 uuid user32 gdi32)
+# SDL3 (vcpkg, static): the controllers of the settings window's bindings (pads.cpp), numbered as the game's
+find_package(SDL3 CONFIG REQUIRED)
+target_link_libraries(wl_launcher PRIVATE SDL3::SDL3-static d3d11 dxgi d3dcompiler windowscodecs ole32 oleaut32 dwmapi imm32 shell32 uuid user32
+    gdi32 advapi32 winmm version setupapi hid)
 # The interface's languages (src/common/lang.h): lang\<code>.po beside the programs
 add_custom_command(TARGET wl_launcher POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/lang ${WL_OUTPUT_DIR}/lang)
@@ -165,6 +171,8 @@ add_library(wl_hook SHARED
     src/hook/link.cpp
     src/hook/game.cpp
     src/hook/controls.cpp
+    src/common/controlsini.cpp
+    src/common/bindui.cpp
     src/hook/io4in.cpp
     src/hook/ioports.cpp
     src/hook/ffb.cpp
@@ -193,6 +201,7 @@ add_library(wl_hook SHARED
     src/hook/games/allnet.cpp
     src/hook/games/stormracer.cpp
     src/hook/games/rawthrills.cpp
+    src/hook/games/rawthrills_ffb.cpp
     src/hook/games/wahlap.cpp
     src/hook/games/uniana.cpp
     src/hook/games/cardrw.cpp
