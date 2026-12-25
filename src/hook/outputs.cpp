@@ -423,10 +423,16 @@ static DWORD WINAPI server_thread(LPVOID)
 #define WIN_COPYDATA_ID_STRING 1
 #define WIN_NAME_MAX 32
 
+// MAMEHooker gets nothing for WIN_STATE_DELAY ms after it registers, then every known value at once: it
+// makes a game's first .ini a moment after it registers, and leaves out for good the outputs it was told
+// of before. Any other client gets them at once
+#define WIN_STATE_DELAY 2000
 struct WinClient
 {
     HWND hwnd;
     LPARAM id;
+    DWORD registered; // GetTickCount
+    int started;      // the changes are sent to it
 };
 
 static UINT g_omStart, g_omStop, g_omUpdateState, g_omRegister, g_omUnregister, g_omGetIdString;
@@ -495,8 +501,46 @@ static void win_send_lines(const char *lines, size_t length, HWND only)
             PostMessageA(only, g_omUpdateState, (WPARAM)id, value);
         else
             for (int i = 0; i < g_winClientCount; i++)
-                PostMessageA(g_winClients[i].hwnd, g_omUpdateState, (WPARAM)id, value);
+                if (g_winClients[i].started)
+                    PostMessageA(g_winClients[i].hwnd, g_omUpdateState, (WPARAM)id, value);
     }
+}
+
+// Every known value to one client
+static void win_send_state(HWND to)
+{
+    char state[8192];
+    EnterCriticalSection(&g_lock);
+    size_t length = build_state(state, sizeof state);
+    LeaveCriticalSection(&g_lock);
+    win_send_lines(state, length, to);
+}
+
+static int win_is_mamehooker(HWND client)
+{
+    DWORD pid = 0;
+    GetWindowThreadProcessId(client, &pid);
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    wchar_t path[MAX_PATH] = L"";
+    DWORD length = MAX_PATH;
+    if (process)
+    {
+        QueryFullProcessImageNameW(process, 0, path, &length);
+        CloseHandle(process);
+    }
+    const wchar_t *name = wcsrchr(path, L'\\');
+    return name && !_wcsicmp(name + 1, L"mamehook.exe");
+}
+
+// The state to MAMEHooker registered WIN_STATE_DELAY ms ago
+static void win_start_clients(void)
+{
+    for (int i = 0; i < g_winClientCount; i++)
+        if (!g_winClients[i].started && GetTickCount() - g_winClients[i].registered >= WIN_STATE_DELAY)
+        {
+            g_winClients[i].started = 1;
+            win_send_state(g_winClients[i].hwnd);
+        }
 }
 
 static void win_send_id_string(HWND to, LPARAM id)
@@ -524,23 +568,28 @@ static LRESULT CALLBACK win_output_proc(HWND hwnd, UINT message, WPARAM wparam, 
     {
         HWND client = (HWND)wparam;
         win_drop_gone();
-        int known = 0;
+        int known = 0, started = 0;
         for (int i = 0; i < g_winClientCount; i++)
-            known |= g_winClients[i].hwnd == client && g_winClients[i].id == lparam;
+            if (g_winClients[i].hwnd == client && g_winClients[i].id == lparam)
+                known = 1, started = g_winClients[i].started;
         if (!known && g_winClientCount < OUT_CLIENTS)
         {
             g_winClients[g_winClientCount].hwnd = client;
             g_winClients[g_winClientCount].id = lparam;
-            g_winClientCount++;
+            g_winClients[g_winClientCount].registered = GetTickCount();
+            const int now = !win_is_mamehooker(client); // else in WIN_STATE_DELAY ms (win_start_clients)
+            g_winClients[g_winClientCount++].started = now;
             wl_log("outputs: a Windows client registered");
+            if (now)
+                win_send_state(client);
         }
         else if (!known)
+        {
             wl_log("outputs: %d Windows clients already: one more not registered (given the state only)", OUT_CLIENTS);
-        char state[8192];
-        EnterCriticalSection(&g_lock);
-        size_t length = build_state(state, sizeof state);
-        LeaveCriticalSection(&g_lock);
-        win_send_lines(state, length, client);
+            win_send_state(client);
+        }
+        else if (started) // registered again: its state again
+            win_send_state(client);
         return 1;
     }
     if (message == g_omUnregister && message)
@@ -613,6 +662,7 @@ static DWORD WINAPI window_thread(LPVOID)
         int stop;
         size_t length = take_pending(&batch, &batchSize, &stop);
         win_drop_gone(); // also for the menu's count
+        win_start_clients();
         if (length)
             win_send_lines(batch, length, NULL);
         InterlockedExchange(&g_clientCount, g_winClientCount);

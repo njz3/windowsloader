@@ -228,6 +228,8 @@ static int page_torque(void)
     return g_pageInvert ? -t : t;
 }
 
+static int (*g_outputTaken)(const WlServoboardOutput *); // a game's module playing it itself
+
 // THE ARCADE's board (wl_servoboard_838_15069), whose rumble and damper are its own
 static int g_15069;
 static double g_gain15069[4] = {1, 1, 1, 1}; // constant, rumble, damper, spring
@@ -244,23 +246,33 @@ void wl_servoboard_838_15069(double constant, double rumble, double damper, doub
            constant * 100, rumble * 100, damper * 100, spring * 100);
 }
 
-// The damper given a share of pull to the centre too, as a cabinet's wheel has
+// The damper given a share of pull to the centre too, as a cabinet's wheel has. It follows the damper
+// over half a second (effects_thread): the game's quick changes would beat on a turned wheel
+static double g_centring;
 static void play_15069(void) // under g_fxLock
 {
     int on = g_enabled != 0;
+    static ULONGLONG centringAt;
+    ULONGLONG now = GetTickCount64();
+    double passed = (double)(now - centringAt) / 500.0;
+    centringAt = now;
+    g_centring += (g_damperLevel - g_centring) * (passed < 0.05 ? passed : 0.05); // not all at once after a rest
+    if (fabs(g_damperLevel - g_centring) < 0.05)
+        g_centring = g_damperLevel;
     double rumble = on ? g_rumbleStrength / 127.0 * g_gain15069[1] : 0;
     double damper = on ? g_damperLevel / 40.0 * g_gain15069[2] : 0;
-    double spring = on ? g_damperLevel / 40.0 * g_gain15069[3] : 0;
+    double spring = on ? g_centring / 40.0 * g_gain15069[3] : 0;
     spring = spring > 1 ? 1 : spring;
     rumble = rumble > 1 ? 1 : rumble;
     if (on)
         note_torque(g_torque);
-    wl_ffb_set_parts(on ? g_torque / 127.0 * g_gain15069[0] : 0, 0, 0, 0);
-    wl_ffb_set_conditions(spring, 0, spring, damper > 1 ? 1 : damper);
-    wl_ffb_set_vibration(rumble, 10 + g_rumblePeriod * 4);
+    WlServoboardOutput o = {on ? g_torque / 127.0 * g_gain15069[0] : 0, spring, 0, spring, damper > 1 ? 1 : damper, rumble, 10 + g_rumblePeriod * 4};
+    if (g_outputTaken && g_outputTaken(&o))
+        return;
+    wl_ffb_set_parts(o.torque, 0, 0, 0);
+    wl_ffb_set_conditions(o.spring, o.springCentre, o.springSaturation, o.damper);
+    wl_ffb_set_vibration(o.sine, o.periodMs);
 }
-
-static int (*g_outputTaken)(const WlServoboardOutput *); // a game's module playing it itself
 
 static void play(void) // under g_fxLock
 {
@@ -315,7 +327,7 @@ static DWORD WINAPI effects_thread(LPVOID unused)
     {
         Sleep(4);
         EnterCriticalSection(&g_fxLock);
-        if ((g_shortMode || g_page >= 0) && !g_15069)
+        if (g_15069 ? g_centring != g_damperLevel : g_shortMode || g_page >= 0)
             play();
         LeaveCriticalSection(&g_fxLock);
     }

@@ -71,6 +71,8 @@ static struct
 } g_procs[8];
 static SRWLOCK g_procsLock = SRWLOCK_INIT;
 static int g_bbW, g_bbH;           // the game's picture
+static int g_frameW, g_frameH;     // the largest of a picture that changes size (wl_display_picture_size), 0: the picture's
+static int g_askedW, g_askedH;     // that picture's size asked before the window was known
 static int g_copy;                 // the swap chain takes a destination rectangle
 static HWND g_child;               // or it shows the picture in this child window (Direct3D 11, a multisampled Direct3D 9 one)
 static int g_childDxgi;            // that child shows a DXGI swap chain's picture (else Direct3D 9's)
@@ -679,9 +681,21 @@ static int placed(void)
     return g_copy || g_child || g_gdi;
 }
 
+// The size the window and the frame are made for: the picture's, or its largest when it changes
+static int frame_w(void)
+{
+    return g_frameW > 0 && g_frameH > 0 ? g_frameW : g_bbW;
+}
+
+static int frame_h(void)
+{
+    return g_frameW > 0 && g_frameH > 0 ? g_frameH : g_bbH;
+}
+
 // Shape of the frame the picture is shown in
 static double frame_aspect(void)
 {
+    const int w = frame_w(), h = frame_h();
     int a = g_aspect;
     if (a == WL_ASPECT_21_9 && !g_wideSupported) // the setting shared with a wide game: 16:9 here
         a = WL_ASPECT_16_9;
@@ -690,8 +704,8 @@ static double frame_aspect(void)
     if (a == WL_ASPECT_16_9 || a == WL_ASPECT_16_9_STRETCH || a == WL_ASPECT_16_9_CROP)
         return 16.0 / 9.0;
     if (a == WL_ASPECT_21_9) // an ultra wide picture at its own shape (3440x1440's 2.39), else 64:27
-        return g_bbH > 0 && g_bbW > 2.2 * g_bbH ? (double)g_bbW / g_bbH : 64.0 / 27.0;
-    return g_bbH > 0 ? (double)g_bbW / g_bbH : 16.0 / 9.0;
+        return h > 0 && w > 2.2 * h ? (double)w / h : 64.0 / 27.0;
+    return h > 0 ? (double)w / h : 16.0 / 9.0;
 }
 
 // How the picture takes the frame: whole inside at its shape (bars), filling it (deformed, or the
@@ -708,6 +722,8 @@ static int view_kind(void)
 {
     int a = g_aspect;
     if (a == WL_ASPECT_4_3 || a == WL_ASPECT_16_9 || a == WL_ASPECT_4_3_LETTERBOX || a == WL_ASPECT_21_9)
+        return VIEW_FIT;
+    if (a == WL_ASPECT_ORIGINAL && g_frameW > 0 && g_frameH > 0) // a smaller picture whole in its largest's frame
         return VIEW_FIT;
     if (a != WL_ASPECT_4_3_CROP && a != WL_ASPECT_16_9_CROP)
         return VIEW_FILL;
@@ -850,7 +866,8 @@ static void screen_resolution(int full)
         g_screen[0] = 0;
         return;
     }
-    if (g_screen[0] || g_bbW <= 0 || g_bbH <= 0 || (g_bbW == g_screenRefusedW && g_bbH == g_screenRefusedH))
+    const int bbW = frame_w(), bbH = frame_h();
+    if (g_screen[0] || bbW <= 0 || bbH <= 0 || (bbW == g_screenRefusedW && bbH == g_screenRefusedH))
         return;
     MONITORINFOEXW mi;
     mi.cbSize = sizeof mi;
@@ -862,7 +879,7 @@ static void screen_resolution(int full)
     dm.dmSize = m.dmSize = sizeof dm;
     DWORD bestArea = 0;
     for (DWORD i = 0; EnumDisplaySettingsW(mi.szDevice, i, &m); i++)
-        if (m.dmPelsWidth >= (DWORD)g_bbW && m.dmPelsHeight >= (DWORD)g_bbH && (!bestArea || m.dmPelsWidth * m.dmPelsHeight < bestArea))
+        if (m.dmPelsWidth >= (DWORD)bbW && m.dmPelsHeight >= (DWORD)bbH && (!bestArea || m.dmPelsWidth * m.dmPelsHeight < bestArea))
         {
             bestArea = m.dmPelsWidth * m.dmPelsHeight;
             dm.dmPelsWidth = m.dmPelsWidth;
@@ -870,8 +887,8 @@ static void screen_resolution(int full)
         }
     if (!bestArea)
     {
-        dm.dmPelsWidth = (DWORD)g_bbW;
-        dm.dmPelsHeight = (DWORD)g_bbH;
+        dm.dmPelsWidth = (DWORD)bbW;
+        dm.dmPelsHeight = (DWORD)bbH;
     }
     dm.dmFields = DM_PELSWIDTH | DM_PELSHEIGHT;
     wl_busy_enter();
@@ -880,13 +897,13 @@ static void screen_resolution(int full)
     if (r == DISP_CHANGE_SUCCESSFUL)
     {
         wcscpy_s(g_screen, CCHDEVICENAME, mi.szDevice);
-        wl_log("display: the screen at %lux%lu for the full screen (the picture %dx%d)", dm.dmPelsWidth, dm.dmPelsHeight, g_bbW, g_bbH);
+        wl_log("display: the screen at %lux%lu for the full screen (the picture %dx%d)", dm.dmPelsWidth, dm.dmPelsHeight, bbW, bbH);
     }
     else
     {
-        g_screenRefusedW = g_bbW;
-        g_screenRefusedH = g_bbH;
-        wl_log("display: the screen does not take %dx%d (%ld): full screen at the desktop's resolution", g_bbW, g_bbH, r);
+        g_screenRefusedW = bbW;
+        g_screenRefusedH = bbH;
+        wl_log("display: the screen does not take %dx%d (%ld): full screen at the desktop's resolution", bbW, bbH, r);
     }
 }
 
@@ -978,8 +995,8 @@ static void apply_mode(void)
         else
         {
             double a = frame_aspect();
-            cw = g_bbW;
-            ch = g_bbH;
+            cw = frame_w();
+            ch = frame_h();
             if ((double)cw / ch < a)
                 cw = (int)floor(ch * a + 0.5);
             else
@@ -1974,6 +1991,13 @@ void wl_display_window(HWND wnd, int width, int height)
     g_wnd = wnd;
     g_bbW = width;
     g_bbH = height;
+    if (g_askedW > 0 && g_askedH > 0 && (g_askedW != width || g_askedH != height))
+    {
+        // Asked by the game's module before this window was known: the game told now
+        g_bbW = width = g_askedW;
+        g_bbH = height = g_askedH;
+        PostMessageW(wnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(width, height));
+    }
     if (width > 0 && height > 0)
         wl_log("display: the game's picture is %dx%d, its own shape %.3f (%s)", width, height, (double)width / height,
                fabs((double)width / height - 4.0 / 3.0) < 0.02 ? "4:3" : fabs((double)width / height - 16.0 / 9.0) < 0.02 ? "16:9" : "other");
@@ -1996,6 +2020,25 @@ void wl_display_window(HWND wnd, int width, int height)
     }
     apply_mode();
     focus_step();
+}
+
+void wl_display_picture_size(int width, int height, int frameW, int frameH)
+{
+    if (width <= 0 || height <= 0)
+        return;
+    g_frameW = frameW;
+    g_frameH = frameH;
+    g_askedW = width;
+    g_askedH = height;
+    if (!g_wnd || (g_bbW == width && g_bbH == height))
+        return;
+    g_bbW = width;
+    g_bbH = height;
+    wl_log("display: the game's picture now %dx%d, in a frame of %dx%d", width, height, frame_w(), frame_h());
+    // The game's own procedure gets the picture's size (display_wndproc): one that draws at its
+    // window's size (Unreal Engine) makes its buffers anew
+    PostMessageW(g_wnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(width, height));
+    InterlockedExchange(&g_repaint, 1);
 }
 
 void wl_display_gl_window(HWND wnd, int width, int height)

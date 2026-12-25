@@ -282,7 +282,8 @@ have a name (`LampStart`, `LampView1`, `LampBrake`...), sent beside what was sen
 instead as MAME's Windows version does, for older tools that read only those (MAMEHooker...), as linuxloader's
 Windows version does: a hidden `MAMEOutput` window, `MAMEOutputStart`/`MAMEOutputStop` broadcast, each value by
 `MAMEOutputUpdateState` to the tools registered (`MAMEOutputRegister`), its name by `MAMEOutputGetIDString`
-(`WM_COPYDATA`, id 0 the game's short name). One or the other: `NETWORK` (the default) or `WINDOWS`. Changed in the
+(`WM_COPYDATA`, id 0 the game's short name). A tool gets every known value as it registers, then the changes;
+MAMEHooker 2 s later, as it leaves out of a game's first `.ini` the outputs it is told of sooner. One or the other: `NETWORK` (the default) or `WINDOWS`. Changed in the
 menu, the outputs start again the new way at once and the choice is saved.
 
 ### Languages

@@ -14,9 +14,11 @@
 // The game's own force tells little of the car: it is kept (FFB_PHYSICS_GAME), and these are added from the
 // player's car (cMoriCar), each time the game has moved it:
 // - the steering's weight: a spring growing with the speed, the cornering and the brakes, lighter over a
-//   crest and once the front tyres slide (understeer); a damper, heavy at a standstill;
+//   crest and once the front tyres slide (understeer); a damper by the car's state (heavy standing and at
+//   parking speed, lighter in a slide, on loose ground and over a crest);
 // - the traction: the counter-steer in a slide, the tyres' scrub, the wheels spinning, the
-//   front tyres' judder under the brakes;
+//   front tyres' judder under the brakes (THE ARCADE: these vibrations at a quarter, the grip lost felt as
+//   a lighter wheel);
 // - the ground: the asphalt's grain by the suspension's own movement, under each wheel the grass, the
 //   leaves, the gutter (pulling to its side) and the slowing strips, the oil's loss of grip;
 // - the knocks of the ground: the gutter's edge, its covers, a wheel fallen in it, the road's joints (one
@@ -25,6 +27,14 @@
 // - the impacts: walls, guard rails and cars, from their side by their strength, the scrape along them.
 // The events and the ground are the ones the game plays its sounds by ("collision_guard_strong_l",
 // "mizootoshi_l", "road_connection"...: +0x6e59f9 to +0x6e6306), so what is felt is what is heard.
+//
+// Initial D THE ARCADE (64 bits) has the same car, in its plugin IndRun.dll: the same effects from it,
+// on top of what the game asks of its motor board (838-15069). Its car's update is found by the class'
+// name and the update's own text, the car's fields by the update's code, so in each build of the plugin
+// (3.21.00's and Season 5's read alike); the fields of its physics and of its state are 3.21.00's,
+// the same in Season 5's code. Not read there: each wheel's speed and the revs given before the start
+// (no wheels spinning), the car touched and each corner's blow (a wall's and a rail's side from the
+// game's event, their strength from the speed; no car alongside).
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -40,6 +50,17 @@
 #include "servoboard.h"
 
 #if defined(_M_IX86)
+#define GAME "initiald8"
+#define GUTTER 1.0f
+#define THUD 1.0f
+#else
+#define GAME "idac"
+// THE ARCADE's own force already rumbles (0.25 at 90 km/h) and pulls (0.09) with a wheel in the gutter:
+// the gutter's effects added to it are lighter
+#define GUTTER 0.25f
+// the road's joints and a landing, felt as a cart's on its board's own force: halved
+#define THUD 0.5f
+#endif
 
 // ------------------------------------------------------------------------------
 // The options
@@ -95,6 +116,7 @@ static void read_options(void)
 // The car: its fields, read after each of its updates
 // ------------------------------------------------------------------------------
 
+#if defined(_M_IX86)
 #define CAR_UPDATE 0x6e3f40 // cMoriCar's update, this in ecx, the time in ms
 static const unsigned char g_updateBytes[] = {0x83, 0xec, 0x34, 0x56, 0x8b, 0xf1, 0xe8};
 
@@ -130,6 +152,41 @@ enum
     BODY_LIMITER = 0xa3c,    // int, the rev limiter cuts
     BODY_CORNERS = 0xac8     // 4 floats, how hard each corner met a wall or a rail
 };
+#else
+// THE ARCADE's cMoriCar: where its fields are, read in its update's code (find_car)
+static struct
+{
+    unsigned body, events, player; // its physics (a pointer), its events' bits (the engine's 0xc after), a byte: the player's car
+} g_car;
+enum
+{
+    CAR_STATE = 0x10 // a pointer to a pointer to its state
+};
+// its state
+enum
+{
+    STATE_KMH = 0x08,
+    STATE_GAS = 0x28,
+    STATE_BRAKE = 0x2c,
+    STATE_GROUND = 0x454, // under each wheel 0x48 bytes: the ground's material (its low byte), at +0x28 a byte: known
+    STATE_GROUND_KNOWN = 0x28,
+    STATE_GROUND_STEP = 0x48
+};
+// its physics, as Initial D 8's
+enum
+{
+    BODY_HEIGHT = 0x04,
+    BODY_HUB_HEIGHTS = 0xf8,
+    BODY_SQUEAL = 0x128,     // 2 floats, 0..1: the tyres' squeal, each side
+    BODY_VELOCITY = 0x91c,
+    BODY_PACE = 0x984,       // 0 standing, 0.26 at 113 km/h: what the game picks a wall's sound by (light, middle, strong)
+    BODY_UNDERSTEER = 0xa98, // 0 straight, to 0.8 with the wheel held at its stop at speed
+    BODY_WHEELS = 0xae4,
+    BODY_GEAR = 0xc90,
+    BODY_REVS = 0xcd4,
+    BODY_LIMITER = 0xcfc
+};
+#endif
 
 // CAR_EVENT_BITS, each the sound it plays
 enum
@@ -196,6 +253,37 @@ static int read_car(const unsigned char *car, Reading *r)
 {
     __try
     {
+#if !defined(_M_IX86)
+        static int frames;
+        if (!car[g_car.player])
+            return 0;
+        const unsigned char *state = **(const unsigned char *const *const *)(car + CAR_STATE);
+        const unsigned char *body = *(const unsigned char *const *)(car + g_car.body);
+        memset(r, 0, sizeof *r);
+        r->frames = ++frames;
+        r->racing = 1;
+        r->events = *(const unsigned *)(car + g_car.events);
+        r->engine = *(const unsigned *)(car + g_car.events + 0xc);
+        memcpy(r->velocity, body + BODY_VELOCITY, sizeof r->velocity);
+        r->height = *(const float *)(body + BODY_HEIGHT);
+        memcpy(r->hubs, body + BODY_HUB_HEIGHTS, sizeof r->hubs);
+        memcpy(r->wheels, body + BODY_WHEELS, sizeof r->wheels);
+        r->kmh = *(const float *)(state + STATE_KMH);
+        r->gas = *(const float *)(state + STATE_GAS);
+        r->brake = *(const float *)(state + STATE_BRAKE);
+        for (int w = 0; w < 4; w++)
+        {
+            const unsigned char *ground = state + STATE_GROUND + STATE_GROUND_STEP * w;
+            r->ground[w] = ground[STATE_GROUND_KNOWN] ? ground[0] : 0;
+            r->wheelSpeeds[w] = r->kmh;
+        }
+        r->understeer = *(const float *)(body + BODY_UNDERSTEER);
+        r->skid = fmaxf(((const float *)(body + BODY_SQUEAL))[0], ((const float *)(body + BODY_SQUEAL))[1]);
+        r->revs = *(const float *)(body + BODY_REVS);
+        r->gear = *(const int *)(body + BODY_GEAR);
+        r->limiter = *(const int *)(body + BODY_LIMITER) != 0;
+        r->wallPush[0] = *(const float *)(body + BODY_PACE) * 0.7f; // a strong blow (0.18) at 113 km/h
+#else
         if (!*(void *const *)(car + CAR_SOUND))
             return 0;
         const unsigned char *state = **(const unsigned char *const *const *)(car + CAR_STATE);
@@ -226,6 +314,7 @@ static int read_car(const unsigned char *car, Reading *r)
         memcpy(r->wallPush, body + BODY_WALL_PUSH, sizeof r->wallPush);
         memcpy(r->carPush, body + BODY_CAR_PUSH, sizeof r->carPush);
         memcpy(r->corners, body + BODY_CORNERS, sizeof r->corners);
+#endif
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
@@ -292,6 +381,8 @@ static struct
     float contactSide;
     float shoulder;                  // pushed by a car alongside: -1..1, + to the left
     int sinceWall, sinceCar;         // updates since the last one touched
+    int sinceGear;                   // since the gear last changed
+    int sinceGutter;                 // since the gutter's last knock
     float wallPeak, carPeak;
     float oil;                       // 0..1, fading
     Knock knocks[KNOCKS];
@@ -307,7 +398,7 @@ static void knock(int kind, float strength, float side)
     if (g_on && logged < 100)
     {
         logged++;
-        wl_log("initiald8: ffb: %s %.2f, side %.2f (+ left) at %.0f km/h", g_knockNames[kind], k->strength, k->side, g_s.speed * 3.6f);
+        wl_log(GAME ": ffb: %s %.2f, side %.2f (+ left) at %.0f km/h", g_knockNames[kind], k->strength, k->side, g_s.speed * 3.6f);
     }
 }
 
@@ -338,7 +429,7 @@ static void take(const Reading *r)
     {
         s.latG = s.accel = s.vertical = s.climb = s.rough = s.contact = s.shoulder = s.oil = 0;
         s.hubs = 0;
-        s.sinceWall = s.sinceCar = 100;
+        s.sinceWall = s.sinceCar = s.sinceGear = 100;
     }
     else
     {
@@ -386,10 +477,20 @@ static void take(const Reading *r)
             side = (r->events & (EV_WALL_R | EV_RAIL_R) ? 0.5f : 0) - (r->events & (EV_WALL_L | EV_RAIL_L) ? 0.5f : 0);
         // 0.02 a brush, 0.08 a firm one, 0.35 about the hardest
         float strength = sqrtf(blow / 0.35f);
+#if defined(_M_IX86)
         if ((s.sinceWall > 12 && s.speed > 1.5f) || (blow > 0.03f && blow > s.wallPeak * 1.6f))
+#else
+        // THE ARCADE: a wall's event comes and goes along it, a wheel in the gutter's too: a blow after
+        // half a second off it only, leaned on otherwise
+        if (s.sinceWall > 30 && s.speed > 1.5f)
+#endif
             knock(r->events & EV_WALL ? KNOCK_WALL : KNOCK_RAIL, fmaxf(strength, 0.12f), side);
         s.wallPeak = fmaxf(s.wallPeak * 0.95f, blow);
+#if defined(_M_IX86)
         s.contact = fmaxf(s.contact, clampf(0.35f + strength, 0, 1));
+#else
+        s.contact = 1; // THE ARCADE: the blow's strength is not read
+#endif
         s.contactSide = side;
         s.sinceWall = 0;
     }
@@ -418,6 +519,15 @@ static void take(const Reading *r)
     s.shoulder += (shoulder - s.shoulder) * 0.15f;
 
     float pace = clampf(s.speed / 40.0f, 0, 1);
+#if !defined(_M_IX86)
+    // THE ARCADE: a wheel along the gutter's edge sets its events again every other update: one knock,
+    // then half a second
+    s.sinceGutter += passed;
+    if (s.sinceGutter < 30)
+        events &= ~(unsigned)(EV_DROP_L | EV_DROP_R | EV_CAP_L | EV_CAP_R | EV_DRAIN_L | EV_DRAIN_R);
+    else if (events & (EV_DROP_L | EV_DROP_R | EV_CAP_L | EV_CAP_R | EV_DRAIN_L | EV_DRAIN_R))
+        s.sinceGutter = 0;
+#endif
     if (events & (EV_DROP_L | EV_DROP_R)) // drawn down into the gutter's side
         knock(KNOCK_DROP, 0.5f + 0.5f * pace, (events & EV_DROP_L ? 1.0f : 0) - (events & EV_DROP_R ? 1.0f : 0));
     else if (events & (EV_CAP_L | EV_CAP_R))
@@ -438,8 +548,15 @@ static void take(const Reading *r)
         knock(KNOCK_BACKFIRE, 1, 0);
     if (engine & EN_BLOWOFF)
         knock(KNOCK_BLOWOFF, 1, 0);
+    // A gearbox hunting between two gears (THE ARCADE's automatic at its shift point: a change each frame)
+    // thumps once: not again within a quarter of a second
+    s.sinceGear += passed;
     if (p && r->gear != p->gear && r->gear >= 1 && p->gear >= 1)
-        knock(KNOCK_GEAR, 0.6f + 0.4f * r->revs, r->gear > p->gear ? 1.0f : -1.0f); // no side: up or down
+    {
+        if (s.sinceGear >= 15)
+            knock(KNOCK_GEAR, 0.6f + 0.4f * r->revs, r->gear > p->gear ? 1.0f : -1.0f); // no side: up or down
+        s.sinceGear = 0;
+    }
 
     s.last = *r;
     s.ms = timeGetTime();
@@ -457,6 +574,8 @@ struct Out
     float damper;
     float sine;
     int periodMs;
+    float loss; // THE ARCADE: the tyres' grip lost, 0..1: the game's pull to the centre lighter by it
+    float lean; // THE ARCADE: against a wall or a rail, 0..1: the game's rumble for it lighter by it
 };
 
 static struct
@@ -464,7 +583,7 @@ static struct
     DWORD lastMs;
     unsigned seed;
     float noise;
-    float weight, slide, still, revs, revKick, revsLast, enginePhase, scrub, spin, judder, live, push;
+    float weight, slide, still, revs, revKick, revsLast, enginePhase, scrub, spin, judder, live, push, vertical, gutter[2], grain, lean, hung[2];
     int counts[KNOCKS];
     DWORD knockMs[KNOCKS];
     Knock knocks[KNOCKS];
@@ -540,16 +659,25 @@ static void effects(DWORD now, Out *out) // under g_lock
             strips += share * 0.5f;
     }
     float loose = fmaxf(grass[0], grass[1]);
+    float vertical = s.vertical;
+#if !defined(_M_IX86)
+    // THE ARCADE: a wheel on the gutter's edge is in and out of it at each update, and the car's height with it
+    for (int i = 0; i < 2; i++)
+    {
+        gutter[i] = follow(&fx.gutter[i], gutter[i], dt, 0.10f);
+        fx.hung[i] = fmaxf(gutter[i], fx.hung[i] - dt / 0.5f); // hanging in it, its edge's flicker bridged
+    }
+    vertical = follow(&fx.vertical, s.vertical, dt, 0.30f); // the road's flat faces: no edge in the wheel's weight
+#endif
 
     // The steering's weight
     float grip = (1.0f - 0.35f * loose - 0.15f * leaves) * (1.0f - 0.5f * s.oil);
     float under = clampf((r->understeer - 0.05f) / 0.5f, 0.0f, 1.0f) * roll; // the front tyres past their grip: the wheel goes light
     float weight = 0.02f + 0.20f * powf(pace, 0.7f) + 0.12f * clampf(s.latG / 2.5f, 0.0f, 1.0f) + 0.06f * clampf(-s.accel, 0.0f, 1.0f);
-    weight *= grip * (1.0f - 0.55f * under) * clampf(1.0f + 0.30f * s.vertical, 0.5f, 1.4f);
+    weight *= grip * (1.0f - 0.55f * under) * clampf(1.0f + 0.30f * vertical, 0.5f, 1.4f);
     out->spring = steering * follow(&fx.weight, weight, dt, 0.10f);
     float still = clampf(1.0f - s.speed / 4.0f, 0.0f, 1.0f);
     follow(&fx.still, still * still, dt, 0.3f);
-    out->damper = steering * (0.03f + 0.07f * pace + 0.28f * fx.still);
 
     // A slide: the wheel drawn along the car's path, from 8 degrees (the game's tyres corner at up to some
     // 8) to 30; a spin let go. The tyres' scrub as they squeal
@@ -563,8 +691,26 @@ static void effects(DWORD now, Out *out) // under g_lock
         out->springCentre = counter * fminf(drift, 2.0f) * 0.35f * slide;
         left += counter * drift * 0.14f * slide * grip;
     }
+    // The damper, by the car's state: the tyres scrubbing on the spot standing, still heavy at parking
+    // speed (to 55 km/h), then the tyres' and the steering's own, a little more with the speed; lighter
+    // as the front tyres slide or the car drifts (the wheel turns freely into the counter-steer), on a
+    // loose or oily ground and over a crest
+    float parking = clampf(1.0f - s.speed / 15.0f, 0.0f, 1.0f);
+    float moving = (0.12f + 0.06f * pace + 0.08f * parking) * grip * (1.0f - 0.5f * under) * (1.0f - 0.5f * slide);
+    // fast, never lighter than it was before (0.03 to 0.10 with the speed), a slide or a crest included
+    float before = (0.03f + 0.07f * pace) * pace;
+    out->damper = steering * fmaxf(0.45f * fx.still + moving * clampf(1.0f + 0.30f * vertical, 0.4f, 1.2f), before);
+#if defined(_M_IX86)
     follow(&fx.scrub, clampf((r->skid - 0.08f) / 0.5f, 0.0f, 1.0f), dt, 0.04f);
     offer_sine(out, drift * 0.13f * fx.scrub * roll * grip, 30.0f - 8.0f * pace);
+#else
+    // THE ARCADE: the squeal is full at once and in the gutter too; its vibration faint (it rattled all
+    // through a corner), the grip lost felt in the wheel's weight instead: the game's own pull to the
+    // centre, far above the effects' spring, is lightened by it (id8_ffb_thread)
+    follow(&fx.scrub, clampf((r->skid - 0.08f) / 0.5f, 0.0f, 1.0f) * (1.0f - fminf(gutter[0] + gutter[1], 1.0f)), dt, 0.15f);
+    offer_sine(out, drift * 0.03f * fx.scrub * roll * grip, 30.0f - 8.0f * pace);
+    out->loss = clampf(fminf(drift, 1.0f) * fmaxf(fmaxf(under, slide), 0.5f * fx.scrub * roll), 0.0f, 1.0f);
+#endif
     // The wheels spinning (a hard start, the gas in a corner)
     float most = 0.0f;
     for (int w = 0; w < 4; w++)
@@ -573,25 +719,45 @@ static void effects(DWORD now, Out *out) // under g_lock
     float spin = free ? clampf((most - 4.0f) / 25.0f, 0.0f, 1.0f) : 0.0f;
     // the start: the revs given before it, dying away in the game's own count
     spin = fmaxf(spin, r->startRevs * clampf(1.0f - s.speed / 25.0f, 0.0f, 1.0f));
+#if defined(_M_IX86)
     follow(&fx.spin, r->racing && r->gas > 0.3f ? spin : 0.0f, dt, 0.05f);
     offer_sine(out, drift * 0.22f * fx.spin, 34.0f);
     // Hard on the brakes: the front tyres judder (the game's wheels never lock)
     follow(&fx.judder, r->brake > 0.2f ? r->brake * clampf((-s.accel - 0.4f) / 0.8f, 0.0f, 1.0f) : 0.0f, dt, 0.05f);
     offer_sine(out, drift * 0.12f * fx.judder * roll, 42.0f);
+#else
+    follow(&fx.spin, r->racing && r->gas > 0.3f ? spin * clampf(1.0f - s.speed / 12.0f, 0.0f, 1.0f) : 0.0f, dt, 0.05f);
+    offer_sine(out, drift * 0.22f * fx.spin, 34.0f);
+    follow(&fx.judder, r->brake > 0.2f ? r->brake * clampf((-s.accel - 0.4f) / 0.8f, 0.0f, 1.0f) : 0.0f, dt, 0.05f);
+    offer_sine(out, drift * 0.03f * fx.judder * roll, 42.0f);
+#endif
 
     // The ground
     float grain = clampf(s.rough / 0.20f, 0.0f, 1.0f);
-    offer_sine(out, road * roll * (0.010f + 0.015f * pace + 0.05f * grain), 20.0f);
+#if defined(_M_IX86)
+    offer_sine(out, road * roll * (0.006f + 0.009f * pace + 0.03f * grain), 20.0f);
     follow(&fx.noise, random, dt, 0.05f);
-    left += road * roll * fx.noise * (0.03f * grain + 0.12f * loose + 0.04f * leaves);
-    offer_sine(out, road * roll * loose * 0.18f, 48.0f);
-    offer_sine(out, road * roll * leaves * 0.07f, 36.0f);
-    left += road * roll * (grass[0] - grass[1]) * 0.08f;
+#else
+    // THE ARCADE: each bump went straight to the wheel, as a cart's: the suspension's work taken over
+    // 0.3 s and at half, the wheel's wander slower
+    grain = 0.5f * follow(&fx.grain, grain, dt, 0.30f);
+    offer_sine(out, road * roll * (0.006f + 0.009f * pace + 0.03f * grain), 20.0f);
+    follow(&fx.noise, random, dt, 0.15f);
+#endif
+    left += road * roll * fx.noise * (0.018f * grain + 0.07f * loose + 0.025f * leaves);
+    offer_sine(out, road * roll * loose * 0.10f, 48.0f);
+    offer_sine(out, road * roll * leaves * 0.04f, 36.0f);
+    left += road * roll * (grass[0] - grass[1]) * 0.05f;
     // the gutter: its concrete rumbling, its edge holding the wheel to its side
-    offer_sine(out, road * roll * fmaxf(gutter[0], gutter[1]) * 0.14f, 28.0f);
-    left += road * roll * (gutter[0] - gutter[1]) * 0.12f;
+    offer_sine(out, road * roll * fmaxf(gutter[0], gutter[1]) * 0.08f * GUTTER, 28.0f);
+#if defined(_M_IX86)
+    left += road * roll * (gutter[0] - gutter[1]) * 0.08f * GUTTER;
+#else
+    // THE ARCADE: drawn to the gutter's side, with the game's own pull (0.06 to 0.11) some 0.25
+    left += road * roll * (fx.hung[0] - fx.hung[1]) * 0.16f;
+#endif
     if (strips > 0.0f && s.speed > 1.0f) // one every 60 cm
-        offer_sine(out, road * strips * 0.30f, clampf(600.0f / s.speed, 14.0f, 120.0f));
+        offer_sine(out, road * strips * 0.18f, clampf(600.0f / s.speed, 14.0f, 120.0f));
 
     // The engine: its revs at 7 Hz idling to 16 Hz, light on the move, strong standing (as The Fast and the
     // Furious'); a rev standing rocks the car; the rev limiter. Its wave is made here, in the constant force:
@@ -610,6 +776,11 @@ static void effects(DWORD now, Out *out) // under g_lock
     left += engine * ((0.012f + 0.010f * revs + 0.010f * r->gas * revs) * (1.0f - 0.6f * pace) + (0.015f + 0.115f * revs) * fx.still) * sinf(fx.enginePhase * 2.0f * 3.14159265f);
     if (r->limiter || (r->engine & EN_LIMITER))
         offer_sine(out, engine * 0.06f, 50.0f);
+
+#if !defined(_M_IX86)
+    // THE ARCADE: a wheel hanging in the gutter before a wall (0 left, 1 right) is not turned away from it
+    const float away[2] = {1.0f - fminf(fx.hung[0] * 2.0f, 1.0f), 1.0f - fminf(fx.hung[1] * 2.0f, 1.0f)};
+#endif
 
     // The knocks
     for (int i = 0; i < KNOCKS; i++)
@@ -633,6 +804,15 @@ static void effects(DWORD now, Out *out) // under g_lock
         float push = fabsf(side) > 0.15f ? side : 0.3f; // straight in: the wheel jolted all the same
         switch (i)
         {
+#if !defined(_M_IX86)
+        // THE ARCADE: a wall or a rail turns the wheel away from it, over a third of a second, with a
+        // faint thud (a hard knock and its vibration were a rattle, with the game's own rumble); straight in, the thud alone
+        case KNOCK_WALL:
+        case KNOCK_RAIL:
+            left += impacts * (0.20f + 0.45f * k) * (side > 0.15f ? away[1] : side < -0.15f ? -away[0] : 0.0f) * shove(t, 40.0f, 320.0f);
+            offer_sine(out, impacts * (0.04f + 0.16f * k) * expf(-t / 90.0f), 60.0f);
+            break;
+#else
         case KNOCK_WALL: // concrete: hard, short, a low thud
             left += impacts * (0.15f + 0.75f * k) * push * shove(t, 8.0f, 130.0f);
             offer_sine(out, impacts * (0.10f + 0.65f * k) * expf(-t / 130.0f), 52.0f);
@@ -641,35 +821,36 @@ static void effects(DWORD now, Out *out) // under g_lock
             left += impacts * (0.12f + 0.60f * k) * push * shove(t, 18.0f, 170.0f);
             offer_sine(out, impacts * (0.10f + 0.45f * k) * expf(-t / 190.0f), 26.0f);
             break;
+#endif
         case KNOCK_CAR: // its weight: slower, longer
             left += impacts * (0.20f + 0.65f * k) * push * shove(t, 22.0f, 220.0f);
             offer_sine(out, impacts * (0.15f + 0.45f * k) * expf(-t / 160.0f), 50.0f);
             break;
         case KNOCK_DROP:
-            left += kerbs * 0.50f * k * side * shove(t, 10.0f, 110.0f);
-            offer_sine(out, kerbs * 0.45f * k * expf(-t / 90.0f), 45.0f);
+            left += kerbs * 0.50f * GUTTER * k * side * shove(t, 10.0f, 110.0f);
+            offer_sine(out, kerbs * 0.45f * GUTTER * k * expf(-t / 90.0f), 45.0f);
             break;
         case KNOCK_DRAIN:
-            left += kerbs * 0.26f * k * side * shove(t, 8.0f, 70.0f);
-            offer_sine(out, kerbs * 0.24f * k * expf(-t / 60.0f), 30.0f);
+            left += kerbs * 0.26f * GUTTER * k * side * shove(t, 8.0f, 70.0f);
+            offer_sine(out, kerbs * 0.24f * GUTTER * k * expf(-t / 60.0f), 30.0f);
             break;
         case KNOCK_CAP:
-            left += kerbs * 0.18f * k * side * shove(t, 6.0f, 45.0f);
-            offer_sine(out, kerbs * 0.26f * k * expf(-t / 50.0f), 22.0f);
+            left += kerbs * 0.18f * GUTTER * k * side * shove(t, 6.0f, 45.0f);
+            offer_sine(out, kerbs * 0.26f * GUTTER * k * expf(-t / 50.0f), 22.0f);
             break;
         case KNOCK_JOINT: // the front axle, then the rear one, 2.4 m behind
         {
             float behind = t - 2400.0f / fmaxf(s.speed, 3.0f);
-            offer_sine(out, kerbs * 0.28f * k * expf(-t / 35.0f), 28.0f);
+            offer_sine(out, kerbs * 0.28f * THUD * k * expf(-t / 35.0f), 28.0f);
             if (behind > 0.0f)
-                offer_sine(out, kerbs * 0.18f * k * expf(-behind / 35.0f), 28.0f);
+                offer_sine(out, kerbs * 0.18f * THUD * k * expf(-behind / 35.0f), 28.0f);
             break;
         }
         case KNOCK_LEAVES:
             offer_sine(out, road * 0.12f * k * expf(-t / 90.0f), 20.0f);
             break;
         case KNOCK_LANDING: // a thud, the wheel's weight back
-            offer_sine(out, kerbs * 0.45f * k * expf(-t / 100.0f), 45.0f);
+            offer_sine(out, kerbs * 0.45f * THUD * k * expf(-t / 100.0f), 45.0f);
             out->damper += kerbs * 0.2f * k * expf(-t / 150.0f);
             break;
         case KNOCK_BACKFIRE:
@@ -694,9 +875,18 @@ static void effects(DWORD now, Out *out) // under g_lock
     left += impacts * 0.16f * s.shoulder;
     offer_sine(out, impacts * 0.08f * fabsf(s.shoulder) * roll, 38.0f);
     // Along a wall or a rail: its scrape, held off it
+#if defined(_M_IX86)
     follow(&fx.push, s.contact * s.contactSide, dt, 0.05f);
     left += impacts * 0.14f * fx.push * roll;
     offer_sine(out, impacts * s.contact * roll * (0.07f + 0.13f * pace), r->events & EV_RAIL ? 18.0f : 26.0f);
+#else
+    // THE ARCADE: held off it harder (its side is known only as left or right), its scrape faint
+    follow(&fx.push, s.contact * (s.contactSide > 0.0f ? 1.0f : s.contactSide < 0.0f ? -1.0f : 0.0f), dt, 0.15f);
+    left += impacts * 0.22f * fx.push * roll * away[fx.push > 0.0f];
+    fx.lean = fmaxf(s.contact, fx.lean - dt); // the game's rumble comes with its event or after it, for 0.3 to 0.7 s
+    out->lean = clampf(fminf(impacts, 1.0f) * fx.lean, 0.0f, 1.0f);
+    offer_sine(out, impacts * s.contact * roll * (0.02f + 0.04f * pace), r->events & EV_RAIL ? 18.0f : 26.0f);
+#endif
 
     out->constant = clampf(left * fx.live, -1.0f, 1.0f);
     out->spring = clampf(out->spring * fx.live, 0.0f, 1.0f);
@@ -704,6 +894,8 @@ static void effects(DWORD now, Out *out) // under g_lock
     out->springSaturation = clampf(out->spring * 1.6f, 0.0f, 1.0f);
     out->damper = clampf(out->damper * fx.live, 0.0f, 1.0f);
     out->sine = clampf(out->sine * fx.live, 0.0f, 1.0f);
+    out->loss *= fx.live;
+    out->lean *= fx.live;
 
     // A value that is not a number passes the clamps, would reach the wheel and stay in the smoothed values
     const float sent[] = {out->constant, out->spring, out->springCentre, out->springSaturation, out->damper, out->sine};
@@ -746,7 +938,7 @@ static DWORD WINAPI id8_ffb_thread(void *)
         const int changed = on != was; // the three effects sent once, a zero too: the game's own are still playing
         if (changed)
         {
-            wl_log("initiald8: physics force feedback %s", on ? "on" : "off");
+            wl_log(GAME ": physics force feedback %s", on ? "on" : "off");
             if (on) // its ticks: Windows' timer at 1 ms while on (15.6 ms by default)
                 timeBeginPeriod(1);
             else
@@ -766,13 +958,42 @@ static DWORD WINAPI id8_ffb_thread(void *)
         effects(timeGetTime(), &o);
         ReleaseSRWLockExclusive(&g_lock);
         float own = gain(GAIN_GAME);
-        offer_sine(&o, (float)game.sine * own, (float)game.periodMs);
+        // THE ARCADE's board rumbles at 0.35 against a wall or a rail (a rattle): a third of it, the wheel
+        // turned away by the effects instead (lean is 0 in Initial D 8)
+        offer_sine(&o, (float)game.sine * own * (1.0f - 0.7f * o.lean), (float)game.periodMs);
+#if !defined(_M_IX86)
+        // THE ARCADE: the vibration's strength in over 20 ms and out over 50, its period kept while the
+        // new one is within a quarter of it: the wheel's sine jumps within its wave at each change (edges)
+        static float level;
+        static int period;
+        if (changed)
+            level = 0;
+        level += (o.sine - level) * (o.sine > level ? 0.35f : 0.15f);
+        if (level < 0.002f)
+            level = 0;
+        if (o.sine > 0 && (!period || abs(o.periodMs - period) * 4 > period))
+            period = o.periodMs;
+        o.sine = level;
+        if (level > 0 && period)
+            o.periodMs = period;
+#endif
         o.damper = clampf(o.damper + (float)game.damper * own, 0.0f, 1.0f);
-        if (game.spring != 0 && o.spring == 0) // the physics have none outside a race
+        // The game's spring: Initial D 8's outside a race (none of its races sends one), THE ARCADE's board's
+        // pull to the centre all along, kept under the effects' own, lighter as the grip is lost
+        if (game.spring != 0)
         {
-            o.spring = clampf((float)game.spring * own, 0.0f, 1.0f);
-            o.springCentre = (float)game.springCentre;
-            o.springSaturation = (float)game.springSaturation;
+            const float theirs = clampf((float)game.spring * own, 0.0f, 1.0f) * (1.0f - 0.8f * o.loss);
+            if (o.spring == 0)
+            {
+                o.springCentre = (float)game.springCentre;
+                o.springSaturation = (float)game.springSaturation;
+            }
+            else
+            {
+                o.springCentre *= o.spring / (theirs + o.spring);
+                o.springSaturation = fmaxf(o.springSaturation, (float)game.springSaturation);
+            }
+            o.spring = clampf(theirs + o.spring, 0.0f, 1.0f);
         }
         o.sine = clampf(o.sine, 0.0f, 1.0f);
         float f = quantize(clampf((float)game.torque * own + o.constant, -1.0f, 1.0f));
@@ -804,11 +1025,10 @@ static DWORD WINAPI id8_ffb_thread(void *)
 // ------------------------------------------------------------------------------
 
 static volatile LONG g_race;
-static void(__fastcall *oCarUpdate)(void *car, void *edx, unsigned ms);
 
-static void __fastcall car_update(void *car, void *edx, unsigned ms)
+// The car's update done: its fields read
+static void car_updated(void *car)
 {
-    oCarUpdate(car, edx, ms);
     if (!g_race)
         return;
     Reading r;
@@ -831,12 +1051,34 @@ static void __fastcall car_update(void *car, void *edx, unsigned ms)
     ReleaseSRWLockExclusive(&g_lock);
 }
 
-void id8_ffb_race(int race)
+static void race(int race)
 {
     InterlockedExchange(&g_race, race);
     AcquireSRWLockExclusive(&g_lock);
     g_s.valid = 0;
     ReleaseSRWLockExclusive(&g_lock);
+}
+
+static void option_hooks(void)
+{
+    wl_game_option_hooks("FFB_PHYSICS", on_apply, NULL);
+    for (int i = 0; i < GAINS; i++)
+        wl_game_option_hooks(g_gainKeys[i], g_gainApply[i], NULL);
+}
+
+#if defined(_M_IX86)
+
+static void(__fastcall *oCarUpdate)(void *car, void *edx, unsigned ms);
+
+static void __fastcall car_update(void *car, void *edx, unsigned ms)
+{
+    oCarUpdate(car, edx, ms);
+    car_updated(car);
+}
+
+void id8_ffb_race(int made)
+{
+    race(made);
 }
 
 void id8_ffb_install(void)
@@ -848,11 +1090,123 @@ void id8_ffb_install(void)
         wl_log("initiald8: unexpected code of its player's car: no physics force feedback");
         return;
     }
-    wl_game_option_hooks("FFB_PHYSICS", on_apply, NULL);
-    for (int i = 0; i < GAINS; i++)
-        wl_game_option_hooks(g_gainKeys[i], g_gainApply[i], NULL);
+    option_hooks();
     if (wl_hook_code(base + CAR_UPDATE, (void *)car_update, (void **)&oCarUpdate, "Initial D 8's player car update"))
         wl_log("initiald8: physics force feedback available (FFB_PHYSICS)");
+}
+
+#else
+
+// ------------------------------------------------------------------------------
+// THE ARCADE: the car's update in IndRun.dll
+// ------------------------------------------------------------------------------
+
+static void (*oCarUpdate)(void *car);
+
+static void car_update(void *car)
+{
+    oCarUpdate(car);
+    car_updated(car);
+}
+
+static const unsigned char *find_bytes(const unsigned char *in, size_t size, const void *what, size_t length)
+{
+    for (size_t i = 0; i + length <= size; i++)
+        if (in[i] == *(const unsigned char *)what && !memcmp(in + i, what, length))
+            return in + i;
+    return NULL;
+}
+
+// cMoriCar's update: the entry of the class' table of methods (found by the class' name, as the
+// compiler writes it for dynamic_cast) that holds the code naming it ("cMoriCar::tick(%d)..."). In its
+// code, the car's fields: "mov r14,rcx ... mov rdx,[r14+body]", "cmp byte [r14+player],0",
+// "mov [r14+events],edx; mov byte [r14+events+0x1c],0"
+static void *find_car(HMODULE module)
+{
+    const unsigned char *base = (const unsigned char *)module;
+    const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(base + ((const IMAGE_DOS_HEADER *)base)->e_lfanew);
+    const IMAGE_SECTION_HEADER *section = IMAGE_FIRST_SECTION(nt);
+    const unsigned char *text = NULL, *rdata = NULL, *data = NULL;
+    size_t textSize = 0, rdataSize = 0, dataSize = 0;
+    for (int i = 0; i < nt->FileHeader.NumberOfSections; i++, section++)
+    {
+        if (!memcmp(section->Name, ".text\0\0\0", 8))
+            text = base + section->VirtualAddress, textSize = section->Misc.VirtualSize;
+        else if (!memcmp(section->Name, ".rdata\0\0", 8))
+            rdata = base + section->VirtualAddress, rdataSize = section->Misc.VirtualSize;
+        else if (!memcmp(section->Name, ".data\0\0\0", 8))
+            data = base + section->VirtualAddress, dataSize = section->Misc.VirtualSize;
+    }
+    if (!text || !rdata || !data)
+        return NULL;
+    static const char className[] = ".?AVcMoriCar@@", tickText[] = "cMoriCar::tick(%d)";
+    const unsigned char *name = find_bytes(data, dataSize, className, sizeof className);
+    const unsigned char *tick = find_bytes(rdata, rdataSize, tickText, sizeof tickText - 1);
+    if (!name || !tick)
+        return NULL;
+    // The class' table: after a pointer to its locator (1, 0, 0, the type's place: 16 bytes before its name)
+    const unsigned type = (unsigned)(name - 16 - base);
+    const unsigned char *const *table = NULL;
+    for (size_t i = 0; i + 24 <= rdataSize && !table; i += 4)
+    {
+        const unsigned *locator = (const unsigned *)(rdata + i);
+        if (locator[0] != 1 || locator[1] || locator[2] || locator[3] != type)
+            continue;
+        const unsigned char *at = find_bytes(rdata, rdataSize, &locator, sizeof locator);
+        if (at)
+            table = (const unsigned char *const *)(at + 8);
+    }
+    if (!table)
+        return NULL;
+    // The code that names the update: lea reg,[rip+...]
+    const unsigned char *named = NULL;
+    for (size_t i = 0; i + 7 <= textSize && !named; i++)
+        if ((text[i] == 0x48 || text[i] == 0x4c) && text[i + 1] == 0x8d && (text[i + 2] & 0xc7) == 0x05 && text + i + 7 + *(const int *)(text + i + 3) == tick)
+            named = text + i;
+    const unsigned char *update = NULL;
+    for (int i = 0; i < 64 && (const unsigned char *)(table + i + 1) <= rdata + rdataSize && table[i] >= text && table[i] < text + textSize; i++)
+        if (named && table[i] <= named && table[i] > update)
+            update = table[i];
+    if (!update)
+        return NULL;
+    const size_t size = (size_t)(named - update);
+    static const unsigned char thisKept[] = {0x4c, 0x8b, 0xf1}, bodyRead[] = {0x49, 0x8b, 0x96}, playerAsked[] = {0x41, 0x80, 0xbe},
+                               eventsSet[] = {0x41, 0x89, 0x96}, soundSet[] = {0x41, 0xc6, 0x86};
+    const unsigned char *kept = find_bytes(update, size < 0x100 ? size : 0x100, thisKept, sizeof thisKept);
+    const unsigned char *body = kept ? find_bytes(kept, 0x40, bodyRead, sizeof bodyRead) : NULL;
+    const unsigned char *player = find_bytes(update, size, playerAsked, sizeof playerAsked);
+    const unsigned char *events = NULL;
+    for (const unsigned char *at = update; !events && (at = find_bytes(at, (size_t)(named - at), eventsSet, sizeof eventsSet)) != NULL; at++)
+        if (at + 14 <= named && !memcmp(at + 7, soundSet, sizeof soundSet) && *(const unsigned *)(at + 10) == *(const unsigned *)(at + 3) + 0x1c)
+            events = at;
+    if (!body || !player || player[7] != 0 || !events)
+        return NULL;
+    g_car.body = *(const unsigned *)(body + 3);
+    g_car.player = *(const unsigned *)(player + 3);
+    g_car.events = *(const unsigned *)(events + 3);
+    if (g_car.body > 0x10000 || g_car.player > 0x10000 || g_car.events > 0x10000)
+        return NULL;
+    wl_log("idac: IndRun.dll's car update at +0x%x: its physics +0x%x, its events +0x%x, the player's +0x%x", (unsigned)(update - base), g_car.body,
+           g_car.events, g_car.player);
+    return (void *)update;
+}
+
+void idac_ffb_race(int made)
+{
+    race(made);
+}
+
+void idac_ffb_indrun(HMODULE module)
+{
+    static int searched;
+    if (searched++)
+        return;
+    option_hooks();
+    void *update = find_car(module);
+    if (!update)
+        wl_log("idac: the player's car not found in IndRun.dll: no physics force feedback");
+    else if (wl_hook_code(update, (void *)car_update, (void **)&oCarUpdate, "Initial D THE ARCADE's player car update"))
+        wl_log("idac: physics force feedback available (FFB_PHYSICS)");
 }
 
 #endif

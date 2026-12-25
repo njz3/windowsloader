@@ -225,6 +225,9 @@ int wl_system_camera_allowed(void);
 // The game's debug messages (OutputDebugString) holding one of these strings are not logged (a
 // game's noise): a list ended by NULL, kept by the module
 void wl_system_quiet_debug(const char *const *strings);
+// Each of the game's debug messages given to the game's module (UTF-8, from the game's threads): an
+// Unreal Engine game writes its log there, its maps' and sequences' names
+void wl_system_debug_listener(void (*listener)(const char *text));
 
 // A registry key of the cabinet's made up under HKEY_LOCAL_MACHINE (an ALLS's
 // "SYSTEM\SEGA\SystemProperty\static"): opened, read and written by the game in memory only.

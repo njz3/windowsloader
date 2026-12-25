@@ -1124,6 +1124,16 @@ static HRESULT STDMETHODCALLTYPE hCreateSwapChainForHwnd(IDXGIFactory2 *f, IUnkn
         wl_log("  kept in a window");
     }
     HWND target = g_wl.windowed ? wl_display_child(wnd) : wnd;
+    // The picture's window is the size the picture is shown at, not the buffers': the buffers
+    // stretched to it (Initial D THE ARCADE asks none: its picture cut in a smaller window)
+    DXGI_SWAP_CHAIN_DESC1 stretched;
+    if (d && target != wnd && d->Scaling == DXGI_SCALING_NONE)
+    {
+        stretched = *d;
+        stretched.Scaling = DXGI_SCALING_STRETCH;
+        d = &stretched;
+        wl_log("  its buffers stretched to the picture's window");
+    }
     wl_busy_enter();
     HRESULT hr = oCreateSwapChainForHwnd(f, dev, target, d, fs, out, sc);
     wl_busy_leave();

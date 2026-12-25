@@ -141,9 +141,8 @@ More in [README.md](README.md), "Build".
 - Raw Thrills games: the Tab menu, seen over Batman only; the lamps of the games other than The Fast and the
   Furious, Drift, SuperCars and Super Bikes 2; SuperCars' LED display (tachometer, speedometer: its serial
   LedDisplay, 48 bytes at 0x4790628) not exported.
-- The lamps' names (`LampStart`...): which lamp is which, to read in the test menus of Initial D THE
-  ARCADE and Storm Racer G (two round lamps at the panel's left; `lamp5`, which its test picture does not show: to see
-  on a real cabinet): their number only until then. Thrill Drive 4's test menu names no other lamp than START.
+- The lamps' names (`LampStart`...): which lamp is which, to read in the test menu of Storm Racer G (two
+  round lamps at the panel's left; `lamp5`, which its test picture does not show: to see on a real cabinet): their number only until then. Thrill Drive 4's test menu names no other lamp than START.
 - A controller refused as the game starts (another program holds it) is not asked for again: no wheel until a
   controller is plugged in or out, or the game is started again.
 - No wheel and no buttons for a whole game, seen once: Let's Go Safari, started 5 s after a game of it, with another
@@ -288,6 +287,10 @@ To decide:
   - 8's physics force feedback (`FFB_PHYSICS`): still to tune on a real wheel, the gear changes first. Not met in a
     race, only read in the code: landings, the road's joints, the gutter's covers, a wheel dropped in the gutter,
     the slowing strips, oil, grass, leaves, the rev limiter and the turbo.
+  - 8's speedometers at 21:9: the ten numbered ones checked at 3440x1440, not RACmeter_prius.
+  - 8's force feedback: the damper by the car's state and the grounds some 40 % weaker, to feel on a wheel.
+  - 8's sound volumes (`SOUND_*`): measured at the output in a race; not checked by ear, in the story's scenes
+    (which sounds are music there: g_storySounds, by name and length) and in the in-store battle.
   - To look at: a crash of 8 itself is described elsewhere (its texture class' global +0x1063830 cleared by any
     descriptor's destructor, +0x754B70, then read at +0x754856); not seen here, no guard.
   - To do: the card's copy (cardrw.cpp, local_write) is written in place: a stop in the middle loses it.
@@ -298,6 +301,22 @@ To decide:
   - Not checked: 1.31's in-store battle.
 - **Initial D THE ARCADE**
   - Not checked: on a cabinet, and linked.
+  - Wide screen (idacdisplay.cpp): checked on 3.21.00 as a guest in story race 1, borderless and in a window. Not
+    checked: the other modes, a race started again, the driver's view's instruments, exclusive full screen,
+    Season 5 and the older versions.
+  - Start: checked on 3.21.00 only. Season 5: the wheel's timetable and amdaemon's waits are found in its files,
+    not run; `NOTICES_FAST_START` not looked at there.
+  - When started again and again within seconds, about one start in five shows a picture every 4 s only (Unreal:
+    "Timed out while waiting for GPU to catch up"), with and without the fast start options; not seen from
+    the launcher. Cause not known.
+  - Window mode: a swap chain made with DXGI_SCALING_NONE is stretched to the picture's window (d3d11hook.cpp,
+    every game): checked with this game only.
+  - Physics force feedback (`FFB_PHYSICS`): tuned on one wheel, the last changes (the ground smoothed, the pull to
+    the gutter, the turn away from a wall) measured without it only. A wall without a gutter before it was
+    not met in a test. Not read: each wheel's speed (no wheelspin), a car alongside, a blow's strength.
+    `BODY_UNDERSTEER` (+0xa98) and the squeal (+0x128) were picked by how they move, not from the code. The
+    game's own rumble in the gutter is 0.35, 0.95 for half a second now and then: `FFB_RUMBLE`. Season 5's
+    IndRun.dll: the same code found, not run.
 - **Sega World Drivers Championship**
   - Not done: the OUTPUT TEST's RIGHT CENTER, RIGHT DOWN, SEAT LEFT and SEAT RIGHT LEDs, which light none of the
     nine LEDs sent (the log says which LED past them is lit).

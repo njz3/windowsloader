@@ -1320,8 +1320,17 @@ void wl_system_quiet_debug(const char *const *strings)
     g_quietDebug = strings;
 }
 
+static void (*g_debugListener)(const char *);
+
+void wl_system_debug_listener(void (*listener)(const char *text))
+{
+    g_debugListener = listener;
+}
+
 static void OutputDebugString_log(const char *text)
 {
+    if (g_debugListener)
+        g_debugListener(text);
     if (wl_log_to_debugger())
         return; // the log is the debugger's output already: the line is there
     for (const char *const *q = g_quietDebug; q && *q; q++)

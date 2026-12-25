@@ -159,6 +159,12 @@ HWND wl_display_child(HWND parent);
 // size, 0x0), not its picture
 int wl_display_dxgi_shown(void);
 void wl_display_window(HWND wnd, int width, int height);
+// A game whose picture changes its size while it runs (Initial D THE ARCADE: 16:9 in its menus, wider
+// in a race), by its module, from any thread: the picture is width x height from now on, shown whole
+// in the middle of a frame the shape of its largest (frameW x frameH), between black bars; the window
+// is made for that largest. The game is told its window's new size (WM_SIZE, GetClientRect): one
+// that draws at its window's size follows. Before the window is known: taken once it is
+void wl_display_picture_size(int width, int height, int frameW, int frameH);
 // A program of the cabinet's that shows nothing but has a window (Initial D Zero's server box): its
 // window hidden once its swap chain exists, left alone after (no child, no copy, no mode)
 void wl_display_hidden(void);

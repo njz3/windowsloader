@@ -19,8 +19,8 @@
 void wl_servoboard_register(const char *port);
 
 // What the board plays (ffb.h's values), given to a game's module at each change: it answers 1 to play
-// it itself with effects of its own (initiald8ffb.cpp), 0 to have it played as before. Not the
-// 838-15069's. wl_servoboard_play_again: played (or given) once more as the game last asked
+// it itself with effects of its own (initiald8ffb.cpp), 0 to have it played as before.
+// wl_servoboard_play_again: played (or given) once more as the game last asked
 struct WlServoboardOutput
 {
     double torque;

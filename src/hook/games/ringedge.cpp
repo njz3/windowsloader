@@ -40,6 +40,7 @@
 #include "hooks.h"
 #include "initiald8display.h"
 #include "initiald8ffb.h"
+#include "initiald8sound.h"
 #include "inputs.h"
 #include "jvs.h"
 #include "lang.h"
@@ -3693,7 +3694,10 @@ int wl_game_ringedge(const wchar_t *exePath, const char **name, const char **tit
         wl_game_use_options(id6 || id7 ? "id67" : "id8");
 #ifndef _WIN64
         if (!id6 && !id7)
+        {
             id8_ffb_install();
+            id8_sound_install();
+        }
 #endif
         wl_allnet_allow_artemis();
         // Store box + title: both on TITLE_HOST (ArcServer.Id8 answers UDP 51457, ALL.Net on :80)

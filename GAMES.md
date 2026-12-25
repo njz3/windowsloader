@@ -47,7 +47,7 @@ common to all games; the open points and known bugs are in [NOTES.md](NOTES.md).
 | [Initial D Arcade Stage 7 AAX](#initial-d-arcade-stage-6-aa-7-aax-and-8-infinity-initiald6-initiald7-initiald8) | `initiald7` | RingEdge, 2012 | 1360x768 | plays | Sega servoboard | 2 (in-store battle) | cards, battle |
 | [Initial D Arcade Stage 8 Infinity](#initial-d-arcade-stage-6-aa-7-aax-and-8-infinity-initiald6-initiald7-initiald8) | `initiald8` | RingEdge, 2014 | 1360x768 | plays | Sega servoboard, physics | 2 (in-store battle) | cards, battle |
 | [Initial D Arcade Stage Zero Ver.1.31, Ver.2](#initial-d-arcade-stage-zero-ver131-and-ver2-idz) | `idz` | Nu, 2017 | 1920x1080 (to confirm) | plays, with reservations | Sega servoboard | 2 (in-store battle) | cards |
-| [Initial D THE ARCADE](#initial-d-the-arcade-idac) | `idac` | ALLS, 2021 | not known | to try | Sega motor board | 4, not checked | cards, matching |
+| [Initial D THE ARCADE](#initial-d-the-arcade-idac) | `idac` | ALLS, 2021 | not known | to try | Sega motor board, physics | 4, not checked | cards, matching |
 | [Sega World Drivers Championship](#sega-world-drivers-championship-swdc) | `swdc` | ALLS | 1920x1080 (to confirm) | plays, with reservations | Sega servoboard | not checked | cards |
 | [Storm Racer G](#storm-racer-g-srg) | `srg` | Sega PC | 1360x768 | plays, with reservations | position servo | 8 | — |
 | [Mario Kart Arcade GP DX 1.10, 1.18](#mario-kart-arcade-gp-dx-mkdx) | `mkdx` | System ES3 | 1360x768 | plays | position servo and vibration | 4 | 1.18 only |
@@ -651,6 +651,7 @@ with black bars. Both taken at the next start. Earlier versions ignored `WIDTH` 
 they are already filled, its resolution changes with the update; on `AUTO`, its files' sizes are kept. At any size
 the game goes on counting 1360x768 and only what it draws in its window is scaled.
 Seen at 3440x1440 and 2560x1080 (21:9) and at 1920x1080: the title film, menus, a story scene, VS, a race, its results.
+Two story missions' gauges ("Don't oversteer the wheel", Mika's) at 3440x1440, their kind forced in the first race.
 Not seen: 64:27 from a 16:9 size, a 4:3 one, co-op and in-store battles. Initial D 6 and 7 have other code and
 keep their files' sizes.
 
@@ -671,6 +672,7 @@ keep their files' sizes.
 | `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
 | `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
 | `WHEEL_FAST_START` | true, false (false) | A shorter start of the wheel with the emulated board; keep false when the emulated board drives a real motor |
+| `SOUND_MUSIC`, `SOUND_ENGINE`, `SOUND_EFFECTS` | 0 to 200 (100) | 8 Infinity only: the music's, the engines' and the other sounds' volume, in % (see Sound) |
 | `LINK` | empty, addresses, `AUTO` (empty) | The PCs of the in-store battle, cabinet 1 first |
 | `CABINET` | 0 to 8 (0) | Number in the link, the seat for 1 and 2; 0: from the PC's address |
 
@@ -714,6 +716,13 @@ one wheel, still being tuned.
 after each display mode change in windowed mode. `WHEEL_FAST_START` shortens it further; false by default,
 as the emulated board may drive a real motor. Without a server 8 Infinity waits for one: about 2 minutes, over 4
 when a server is set but does not answer.
+
+**Sound** (8 Infinity, initiald8sound.cpp): the game plays everything through XACT 3.3, every sound in one
+category and no volume of its own for the music. windowsloader moves the sounds into three, as each sound bank
+is loaded: the music (races, menus, jingles), the engines (the player's car and the rivals', turbo,
+supercharger, the revs) and the rest (voices, start signals, effects, tyres, road). `SOUND_MUSIC`,
+`SOUND_ENGINE` and `SOUND_EFFECTS` set their volumes, changed at once from the menu; at 100 % the game sounds as
+on the cabinet. Above 100 % a group is made louder, which may clip with the others loud too.
 
 **Link**
 - Local, the in-store battle: two seats, cabinets 1 and 2 of `LINK`. windowsloader writes pair A, seats 1 and
@@ -836,7 +845,23 @@ Sega ALLS, 2021, 64 bits, Unreal Engine 4 (graphics API not known), `GameProject
 race, 1.70 its attract mode and menu; 2.71 and 3.21 were run too, how far is not recorded. The game list marks
 it "to try".
 
-**Native resolution**: not known.
+**Native resolution**: not known; the game draws at its window's size.
+
+**Internal resolution and wide screen** (idacdisplay.cpp): `[Display] WIDTH`, `HEIGHT` is the size of its
+picture; on `AUTO` the screen's (`VIRTUAL_DISPLAY`'s when set), at 16:9 at most, as on the cabinet. On a 4:3 screen,
+`ASPECT_RATIO = 16:9` shows a whole 16:9 picture between bars. A size wider than 16:9 (3440x1440, or
+`ASPECT_RATIO = 21:9`) is used in a race only, from the camera settling behind the car to the end of the race:
+more of the view on the sides (the same height as at 16:9) and the instruments at the screen's edges. The menus,
+the attract mode, the loading screens, the story's scenes and the results are made for 16:9 (wider, their pieces
+come apart): they stay at 16:9 in the middle, with black bars. Taken at the next start. Checked on 3.21.00 at
+3440x1440; when a version's cameras are not found the race stays at 16:9 (the log says so).
+
+**Start**: about 43 s to the attract mode with a title server (it was 78 s), 24 s with `WHEEL_FAST_START`, about
+9 s with `NOTICES_FAST_START` too. `WHEEL_FAST_START` shortens the wheel's start with the emulated board; false by
+default, as that board may drive a real motor. `NOTICES_FAST_START` shortens the two notices after it ("do not
+touch the steering wheel, brake or gas pedal" and WARNING); the pedals are still measured at the end of the first.
+Always: amdaemon gives up a router's name without an answer after 1 s, not 20 s, and the PC's network drives are
+hidden from it (it opens each one, 11 s when its server is away), but the copy's and `WRITE_DIR`'s.
 
 **Own options** (`[Game.idac]`)
 
@@ -856,6 +881,11 @@ it "to try".
 | `FFB_RUMBLE` | 0 to 400 % (100) | The motor's vibration |
 | `FFB_DAMPER` | 0 to 400 % (100) | The motor's damper |
 | `FFB_CENTERING` | 0 to 400 % (100) | The pull to the centre |
+| `FFB_PHYSICS` | `true`, `false` (`false`) | Physics force feedback, effects read from the car added to the game's force (see Force feedback) |
+| `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
+| `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
+| `WHEEL_FAST_START` | `true`, `false` (`false`) | A shorter start of the wheel with the emulated board; keep false when the emulated board drives a real motor |
+| `NOTICES_FAST_START` | `true`, `false` (`false`) | The start's two notices shown 0.3 s and 0.2 s instead of 5 s and 10 s |
 | `INDRUN_PATCH` | file name (empty) | Fallback only: a patch file for `IndRun.dll`, segatools' format |
 | `LINK` | empty, addresses, `AUTO` (empty) | The shop's PCs, cabinet 1 first |
 | `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address. Only 1 to 4 are seats |
@@ -881,6 +911,16 @@ Read by amdaemon from an emulated USB HID board (837-15257 "IO4"). The shifter w
 same code), but no race start is read here: the gear is not set back to 1st. No key section of its own.
 
 **Force feedback**: computed by the game, for a Sega motor board, emulated. Its four options weigh each part.
+The pull to the centre follows the game's damper over half a second: the game moves it within a tenth.
+
+`FFB_PHYSICS` adds Initial D 8's effects (the game's plugin `IndRun.dll` holds the same car): steering, drift,
+road, engine, kerbs, impacts, each with its strength, on top of the game's own force. Off by default, tuned on
+one wheel. Different from Initial D 8:
+- the gutter and the tyres' vibrations are about a quarter as strong, the ground smoother: the game rumbles by itself;
+- a wheel in the gutter is drawn to it; without a gutter, a wall or a guard rail turns the wheel away from it, and
+  the game's own rumble against it is cut to a third meanwhile;
+- the grip lost (understeer, a slide, the squeal) lightens the game's pull to the centre, down to a fifth;
+- not read in this game: the wheels' spin, a car alongside, a wall's strength (it follows the speed).
 
 **Link**
 - Local: `LINK` (addresses or `AUTO`) and `CABINET`, seats 1 to 4. Each cabinet has its own card,
@@ -889,8 +929,13 @@ same code), but no race start is read here: the gear is not set back to 1st. No 
   and echo servers (the game's `*.sega-initiald.net` names are sent there). It brings cards and profiles.
   Without it ALL.Net and Aime are answered on the PC.
 
-**Lamps and outputs**: the I/O board's 14 outputs as `RawLamps`. The LED board (837-15070, COM2) is answered,
-its colours are not exported.
+**Lamps and outputs**: the I/O board's 14 outputs as `RawLamps`, named from the OUTPUT TEST (3.21.00) as Initial D
+8's: `LampStart`, `LampView1` (`lamp0`, `lamp1`), `LampUp`, `LampDown`, `LampLeft`, `LampRight` (`lamp6` to `lamp9`).
+The LED board (837-15070, COM2): the six RGB lamps the game drives, a side's upper, middle and lower one, under the
+OUTPUT TEST's names, a value from 0 to 255 for each colour: `brightLeftUpRed`, `brightLeftUpGreen`, `brightLeftUpBlue`,
+then `brightLeftCenter...`, `brightLeftDown...`, `brightRightUp...`, `brightRightCenter...`, `brightRightDown...`; the seats'
+lights, `brightSeatL` and `brightSeatR` (0 to 255). The Aime reader's LED: `brightAimeRed`, `brightAimeGreen`,
+`brightAimeBlue`.
 
 **Known limits**
 - Never checked on a real cabinet, nor with a second one.
