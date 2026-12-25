@@ -246,8 +246,8 @@ void wl_servoboard_838_15069(double constant, double rumble, double damper, doub
            constant * 100, rumble * 100, damper * 100, spring * 100);
 }
 
-// The damper given a share of pull to the centre too, as a cabinet's wheel has. It follows the damper
-// over half a second (effects_thread): the game's quick changes would beat on a turned wheel
+// A pull to the centre too, as a cabinet's wheel has: smoothed (effects_thread), or it would beat on a
+// turned wheel
 static double g_centring;
 static void play_15069(void) // under g_fxLock
 {

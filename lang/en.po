@@ -3156,9 +3156,6 @@ msgstr "Cannot open the game selection window (Direct3D 11)."
 #~ msgid "Start (semble-t-il)"
 #~ msgstr "Start (it seems)"
 
-#~ msgid "Coché : au démarrage, la séquence du volant (22 s, faite pour le moteur d'une vraie borne) va 8 fois plus vite avec la carte du volant émulée. Décoché : la séquence d'origine, à garder quand la carte émulée commande un vrai moteur. Pris au prochain lancement."
-#~ msgstr "Checked: at the start, the wheel sequence (22 s, made for a real cabinet's motor) runs 8 times faster with the emulated wheel board. Unchecked: the original sequence, to keep when the emulated board drives a real motor. Taken at the next start."
-
 #~ msgid "Start (semble-t-il)"
 #~ msgstr "Start (it seems)"
 

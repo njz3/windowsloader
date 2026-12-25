@@ -17,8 +17,8 @@
 //   crest and once the front tyres slide (understeer); a damper by the car's state (heavy standing and at
 //   parking speed, lighter in a slide, on loose ground and over a crest);
 // - the traction: the counter-steer in a slide, the tyres' scrub, the wheels spinning, the
-//   front tyres' judder under the brakes (THE ARCADE: these vibrations at a quarter, the grip lost felt as
-//   a lighter wheel);
+//   front tyres' judder under the brakes (THE ARCADE: the scrub and the judder fainter, the grip lost
+//   felt as a lighter wheel);
 // - the ground: the asphalt's grain by the suspension's own movement, under each wheel the grass, the
 //   leaves, the gutter (pulling to its side) and the slowing strips, the oil's loss of grip;
 // - the knocks of the ground: the gutter's edge, its covers, a wheel fallen in it, the road's joints (one
@@ -29,12 +29,12 @@
 // "mizootoshi_l", "road_connection"...: +0x6e59f9 to +0x6e6306), so what is felt is what is heard.
 //
 // Initial D THE ARCADE (64 bits) has the same car, in its plugin IndRun.dll: the same effects from it,
-// on top of what the game asks of its motor board (838-15069). Its car's update is found by the class'
-// name and the update's own text, the car's fields by the update's code, so in each build of the plugin
-// (3.21.00's and Season 5's read alike); the fields of its physics and of its state are 3.21.00's,
-// the same in Season 5's code. Not read there: each wheel's speed and the revs given before the start
-// (no wheels spinning), the car touched and each corner's blow (a wall's and a rail's side from the
-// game's event, their strength from the speed; no car alongside).
+// on top of the game's own force. Its car's update is found by the class' name and the update's own
+// text, the car's fields by the update's code, so in each build of the plugin (3.21.00's and Season
+// 5's read alike); the fields of its physics and of its state are 3.21.00's, the same in Season 5's
+// code. Not read there: each wheel's speed and the revs given before the start (no wheels spinning),
+// the car touched and each corner's blow (a wall's and a rail's side from the game's event, their
+// strength from the speed; no car alongside).
 
 #include <windows.h>
 #include <mmsystem.h>
@@ -55,10 +55,9 @@
 #define THUD 1.0f
 #else
 #define GAME "idac"
-// THE ARCADE's own force already rumbles (0.25 at 90 km/h) and pulls (0.09) with a wheel in the gutter:
-// the gutter's effects added to it are lighter
+// THE ARCADE's own force already tells the gutter: the rumble and the knocks added to it are lighter
 #define GUTTER 0.25f
-// the road's joints and a landing, felt as a cart's on its board's own force: halved
+// the road's joints and a landing: lighter, or they would feel like a cart's on top of the game's own force
 #define THUD 0.5f
 #endif
 
@@ -574,8 +573,8 @@ struct Out
     float damper;
     float sine;
     int periodMs;
-    float loss; // THE ARCADE: the tyres' grip lost, 0..1: the game's pull to the centre lighter by it
-    float lean; // THE ARCADE: against a wall or a rail, 0..1: the game's rumble for it lighter by it
+    float loss; // THE ARCADE: the tyres' grip lost, 0..1: the wheel lighter by it
+    float lean; // THE ARCADE: against a wall or a rail, 0..1: the game's own effect for it lighter by it
 };
 
 static struct
@@ -697,16 +696,15 @@ static void effects(DWORD now, Out *out) // under g_lock
     // loose or oily ground and over a crest
     float parking = clampf(1.0f - s.speed / 15.0f, 0.0f, 1.0f);
     float moving = (0.12f + 0.06f * pace + 0.08f * parking) * grip * (1.0f - 0.5f * under) * (1.0f - 0.5f * slide);
-    // fast, never lighter than it was before (0.03 to 0.10 with the speed), a slide or a crest included
+    // fast, a floor growing with the speed, a slide or a crest included
     float before = (0.03f + 0.07f * pace) * pace;
     out->damper = steering * fmaxf(0.45f * fx.still + moving * clampf(1.0f + 0.30f * vertical, 0.4f, 1.2f), before);
 #if defined(_M_IX86)
     follow(&fx.scrub, clampf((r->skid - 0.08f) / 0.5f, 0.0f, 1.0f), dt, 0.04f);
     offer_sine(out, drift * 0.13f * fx.scrub * roll * grip, 30.0f - 8.0f * pace);
 #else
-    // THE ARCADE: the squeal is full at once and in the gutter too; its vibration faint (it rattled all
-    // through a corner), the grip lost felt in the wheel's weight instead: the game's own pull to the
-    // centre, far above the effects' spring, is lightened by it (id8_ffb_thread)
+    // THE ARCADE: the squeal is full at once and in the gutter too; its vibration faint, or it would
+    // rattle all through a corner; the grip lost is felt in the wheel's weight instead (id8_ffb_thread)
     follow(&fx.scrub, clampf((r->skid - 0.08f) / 0.5f, 0.0f, 1.0f) * (1.0f - fminf(gutter[0] + gutter[1], 1.0f)), dt, 0.15f);
     offer_sine(out, drift * 0.03f * fx.scrub * roll * grip, 30.0f - 8.0f * pace);
     out->loss = clampf(fminf(drift, 1.0f) * fmaxf(fmaxf(under, slide), 0.5f * fx.scrub * roll), 0.0f, 1.0f);
@@ -738,8 +736,7 @@ static void effects(DWORD now, Out *out) // under g_lock
     offer_sine(out, road * roll * (0.006f + 0.009f * pace + 0.03f * grain), 20.0f);
     follow(&fx.noise, random, dt, 0.05f);
 #else
-    // THE ARCADE: each bump went straight to the wheel, as a cart's: the suspension's work taken over
-    // 0.3 s and at half, the wheel's wander slower
+    // THE ARCADE: the suspension's work smoothed, or each bump would go straight to the wheel, as a cart's
     grain = 0.5f * follow(&fx.grain, grain, dt, 0.30f);
     offer_sine(out, road * roll * (0.006f + 0.009f * pace + 0.03f * grain), 20.0f);
     follow(&fx.noise, random, dt, 0.15f);
@@ -753,7 +750,7 @@ static void effects(DWORD now, Out *out) // under g_lock
 #if defined(_M_IX86)
     left += road * roll * (gutter[0] - gutter[1]) * 0.08f * GUTTER;
 #else
-    // THE ARCADE: drawn to the gutter's side, with the game's own pull (0.06 to 0.11) some 0.25
+    // THE ARCADE: drawn to the gutter's side, with the game's own pull
     left += road * roll * (fx.hung[0] - fx.hung[1]) * 0.16f;
 #endif
     if (strips > 0.0f && s.speed > 1.0f) // one every 60 cm
@@ -805,8 +802,8 @@ static void effects(DWORD now, Out *out) // under g_lock
         switch (i)
         {
 #if !defined(_M_IX86)
-        // THE ARCADE: a wall or a rail turns the wheel away from it, over a third of a second, with a
-        // faint thud (a hard knock and its vibration were a rattle, with the game's own rumble); straight in, the thud alone
+        // THE ARCADE: a wall or a rail turns the wheel away from it with a faint thud: a hard knock would
+        // rattle with the game's own effect; straight in, the thud alone
         case KNOCK_WALL:
         case KNOCK_RAIL:
             left += impacts * (0.20f + 0.45f * k) * (side > 0.15f ? away[1] : side < -0.15f ? -away[0] : 0.0f) * shove(t, 40.0f, 320.0f);
@@ -883,7 +880,7 @@ static void effects(DWORD now, Out *out) // under g_lock
     // THE ARCADE: held off it harder (its side is known only as left or right), its scrape faint
     follow(&fx.push, s.contact * (s.contactSide > 0.0f ? 1.0f : s.contactSide < 0.0f ? -1.0f : 0.0f), dt, 0.15f);
     left += impacts * 0.22f * fx.push * roll * away[fx.push > 0.0f];
-    fx.lean = fmaxf(s.contact, fx.lean - dt); // the game's rumble comes with its event or after it, for 0.3 to 0.7 s
+    fx.lean = fmaxf(s.contact, fx.lean - dt); // the game's own effect may come after its event
     out->lean = clampf(fminf(impacts, 1.0f) * fx.lean, 0.0f, 1.0f);
     offer_sine(out, impacts * s.contact * roll * (0.02f + 0.04f * pace), r->events & EV_RAIL ? 18.0f : 26.0f);
 #endif
@@ -958,12 +955,12 @@ static DWORD WINAPI id8_ffb_thread(void *)
         effects(timeGetTime(), &o);
         ReleaseSRWLockExclusive(&g_lock);
         float own = gain(GAIN_GAME);
-        // THE ARCADE's board rumbles at 0.35 against a wall or a rail (a rattle): a third of it, the wheel
-        // turned away by the effects instead (lean is 0 in Initial D 8)
+        // THE ARCADE's own effect against a wall or a rail lighter, or it would rattle: the wheel is turned
+        // away by the effects instead (lean is 0 in Initial D 8)
         offer_sine(&o, (float)game.sine * own * (1.0f - 0.7f * o.lean), (float)game.periodMs);
 #if !defined(_M_IX86)
-        // THE ARCADE: the vibration's strength in over 20 ms and out over 50, its period kept while the
-        // new one is within a quarter of it: the wheel's sine jumps within its wave at each change (edges)
+        // THE ARCADE: the vibration smoothed, its period kept while the new one is near: the wheel's sine
+        // jumps within its wave at each change, felt as edges
         static float level;
         static int period;
         if (changed)
@@ -978,8 +975,8 @@ static DWORD WINAPI id8_ffb_thread(void *)
             o.periodMs = period;
 #endif
         o.damper = clampf(o.damper + (float)game.damper * own, 0.0f, 1.0f);
-        // The game's spring: Initial D 8's outside a race (none of its races sends one), THE ARCADE's board's
-        // pull to the centre all along, kept under the effects' own, lighter as the grip is lost
+        // The game's spring: Initial D 8's outside a race (none of its races sends one), THE ARCADE's
+        // all along, kept under the effects' own, lighter as the grip is lost
         if (game.spring != 0)
         {
             const float theirs = clampf((float)game.spring * own, 0.0f, 1.0f) * (1.0f - 0.8f * o.loss);

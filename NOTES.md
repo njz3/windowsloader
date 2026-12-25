@@ -314,9 +314,8 @@ To decide:
   - Physics force feedback (`FFB_PHYSICS`): tuned on one wheel, the last changes (the ground smoothed, the pull to
     the gutter, the turn away from a wall) measured without it only. A wall without a gutter before it was
     not met in a test. Not read: each wheel's speed (no wheelspin), a car alongside, a blow's strength.
-    `BODY_UNDERSTEER` (+0xa98) and the squeal (+0x128) were picked by how they move, not from the code. The
-    game's own rumble in the gutter is 0.35, 0.95 for half a second now and then: `FFB_RUMBLE`. Season 5's
-    IndRun.dll: the same code found, not run.
+    `BODY_UNDERSTEER` (+0xa98) and the squeal (+0x128) were picked by how they move, not from the code.
+    Season 5's IndRun.dll: the same code found, not run.
 - **Sega World Drivers Championship**
   - Not done: the OUTPUT TEST's RIGHT CENTER, RIGHT DOWN, SEAT LEFT and SEAT RIGHT LEDs, which light none of the
     nine LEDs sent (the log says which LED past them is lit).

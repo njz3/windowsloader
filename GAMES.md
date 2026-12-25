@@ -856,9 +856,9 @@ the attract mode, the loading screens, the story's scenes and the results are ma
 come apart): they stay at 16:9 in the middle, with black bars. Taken at the next start. Checked on 3.21.00 at
 3440x1440; when a version's cameras are not found the race stays at 16:9 (the log says so).
 
-**Start**: about 43 s to the attract mode with a title server (it was 78 s), 24 s with `WHEEL_FAST_START`, about
-9 s with `NOTICES_FAST_START` too. `WHEEL_FAST_START` shortens the wheel's start with the emulated board; false by
-default, as that board may drive a real motor. `NOTICES_FAST_START` shortens the two notices after it ("do not
+**Start**: about 43 s to the attract mode with a title server (it was 78 s), less with the two options below.
+`WHEEL_FAST_START` shortens the wheel's start with the emulated board; false by default, as that board may drive a
+real motor. `NOTICES_FAST_START` shortens the two notices after it ("do not
 touch the steering wheel, brake or gas pedal" and WARNING); the pedals are still measured at the end of the first.
 Always: amdaemon gives up a router's name without an answer after 1 s, not 20 s, and the PC's network drives are
 hidden from it (it opens each one, 11 s when its server is away), but the copy's and `WRITE_DIR`'s.
@@ -911,15 +911,13 @@ Read by amdaemon from an emulated USB HID board (837-15257 "IO4"). The shifter w
 same code), but no race start is read here: the gear is not set back to 1st. No key section of its own.
 
 **Force feedback**: computed by the game, for a Sega motor board, emulated. Its four options weigh each part.
-The pull to the centre follows the game's damper over half a second: the game moves it within a tenth.
 
 `FFB_PHYSICS` adds Initial D 8's effects (the game's plugin `IndRun.dll` holds the same car): steering, drift,
 road, engine, kerbs, impacts, each with its strength, on top of the game's own force. Off by default, tuned on
 one wheel. Different from Initial D 8:
-- the gutter and the tyres' vibrations are about a quarter as strong, the ground smoother: the game rumbles by itself;
-- a wheel in the gutter is drawn to it; without a gutter, a wall or a guard rail turns the wheel away from it, and
-  the game's own rumble against it is cut to a third meanwhile;
-- the grip lost (understeer, a slide, the squeal) lightens the game's pull to the centre, down to a fifth;
+- the gutter and the tyres' vibrations are lighter, the ground smoother, as the game has its own;
+- a wheel in the gutter is drawn to it; without a gutter, a wall or a guard rail turns the wheel away from it;
+- the grip lost (understeer, a slide, the squeal) makes the wheel lighter;
 - not read in this game: the wheels' spin, a car alongside, a wall's strength (it follows the speed).
 
 **Link**
