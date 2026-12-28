@@ -965,6 +965,11 @@ cabinet. The game's texts are Japanese.
 | `LINK` | empty, `AUTO`, addresses (empty) | The shop's PCs, main cabinet first |
 | `VIRTUAL_DISPLAY` | `AUTO`, `<width>x<height>`, `OFF` (`AUTO`) | Screen size told to the game; `AUTO`: 1280x720 when the real screen is smaller |
 
+**Linked**: `LINK` gives the shop's race, Local Race then "Play with friends here?" Yes and the same course on
+each cabinet (checked with two cabinets, addresses and `AUTO`). Cabinet 1 is the main one, with the matching
+server the others join (TCP 55000); the race itself goes from cabinet to cabinet by UDP. With `AUTO` the first
+cabinet started is the main one: it must keep running. The firewall must let the game in (TCP 55000, UDP).
+
 **Controls**
 
 | Game's control | controls.ini key | Type | What it does |

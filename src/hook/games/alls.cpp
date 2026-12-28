@@ -3460,6 +3460,31 @@ static int g_swdcDaemon;
 // (segatools' netenv defaults); a MAC address of SEGA's (00:D0:F1)
 static const unsigned char g_swdcMac[6] = {0x00, 0xD0, 0xF1, 0x01, 0x02, 0x04};
 
+// Linked, the cabinet's address as the game knows it: amdaemon's (its network property, read by the
+// game's code at +0x29bdbc0), 192.168.172.11 on every PC, amdaemon not knowing the cabinet's number
+// (LINK = AUTO: chosen by the game's process). Its own, 192.168.172.(10 + k), in its place: the one the
+// game gives the others in a match (fmp2p's 0x18, allnet.cpp), where they send it their player's card
+#define SWDC_ADDRESS 0x29BDBC0
+static ULONG *(*oswdc_address)(void *property, ULONG *out);
+static ULONG *swdc_address(void *property, ULONG *out)
+{
+    ULONG *r = oswdc_address(property, out);
+    if (r && *r == htonl(0xC0A8AC0B) && wl_link_count())
+        *r = htonl(0xC0A8AC00u | (unsigned)(10 + wl_link_cabinet()));
+    return r;
+}
+
+static void swdc_own_address(void)
+{
+    static const unsigned char code[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x09, 0x48, 0x8B, 0xDA, 0x48, 0x85, 0xC9};
+    unsigned char *at = (unsigned char *)GetModuleHandleW(NULL) + SWDC_ADDRESS;
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery(at, &m, sizeof m) || m.State != MEM_COMMIT || memcmp(at, code, sizeof code))
+        wl_log("alls: swdc: another version of the game: its address stays 192.168.172.11, no race with the other cabinets");
+    else
+        wl_hook_code(at, (void *)swdc_address, (void **)&oswdc_address, "swdc: the cabinet's own address, linked");
+}
+
 // Once the settings (and the write folder) are known: amdaemon's own, then the drives' folders and
 // the main cabinet's empty LanServer.dat (the only cabinet here: the game knows it by that file)
 static void swdc_settings(void)
@@ -3476,7 +3501,11 @@ static void swdc_settings(void)
         macK[5] = (unsigned char)(g_swdcMac[5] + k - 1);
         wl_netenv_fake(0xC0A8AC00u | (unsigned)(10 + k), 0xC0A8AC01, macK);
         wl_log("alls: link cabinet %d of %d (192.168.172.%d)%s", k, wl_link_count(), 10 + k, k == 1 ? ", the main one" : "");
+        if (k > 1)
+            swdc_own_address();
     }
+    if (!g_swdcDaemon)
+        wl_allnet_matching();
     if (g_swdcDaemon)
     {
         amdaemon_settings();
@@ -3502,9 +3531,13 @@ static void swdc_settings(void)
             *slash = 0;
             make_folders(parent);
         }
-        // Linked ([Game.swdc] LINK), cabinet 1 is the main one: the others have no LanServer.dat
+        // Linked ([Game.swdc] LINK), cabinet 1 is the main one: the others have no LanServer.dat, not
+        // even the one the copy of the game has (two main cabinets: Error 4103)
         if (wl_link_count() && wl_link_cabinet() != 1)
+        {
             DeleteFileW(at);
+            wl_files_gone(lanServer);
+        }
         else
         {
             HANDLE f = CreateFileW(at, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
