@@ -336,8 +336,11 @@ static void eeprom_pair(HANDLE file)
     if (r[0x2B] == k && pairA == (k != 0))
         return; // as it should be
     r[0x2B] = (unsigned char)k;
-    r[0x32] = k ? 2 : 0;
-    r[0x37] = k ? 1 : 0;
+    if (k || pairA) // a seat set by hand: the rest as the game wrote it
+    {
+        r[0x32] = k ? 2 : 0;
+        r[0x37] = k ? 1 : 0;
+    }
     *(unsigned *)r = wl_crc32(r + 4, sizeof r - 4);
     for (DWORD copy = ID_SETTINGS; copy <= ID_SETTINGS + ID_SETTINGS_SIZE; copy += ID_SETTINGS_SIZE)
     {
