@@ -311,10 +311,10 @@ static const unsigned char g_creditDefault[RECORD] = {0, 0, 0, 0, 0, 0, 0, 0, 0x
 // +0x32 and +0x37 the pair (2 and 1: pair A; 0 and 0 a cabinet alone, pair Z, which never looks for
 // its twin seat). The SEAT NUMBER is the shop's seat, 1 to 4: its test menu writes A1 (LEFT) 1, A2 (RIGHT) 2,
 // B1 3, B2 4, the pair's letter 'A' + (seat - 1) / 2 for the game (Initial D 8 +0xa25912). Linked (LINK),
-// cabinet k is seat k: cabinets 1 and 2 pair A, 3 and 4 pair B. Without LINK, a seat 1 to 4 of a pair
-// (what LINK writes; one set by hand in the test menu looks the same) is a cabinet alone again
-// (pair Z, seat 0, as the game writes it): without LINK, no twin seat can be reached. Written only once
-// the game has written its record (its first start): linked, the pair is then the next start's
+// cabinet k is seat k: cabinets 1 and 2 pair A, 3 and 4 pair B. Without LINK, always a cabinet alone
+// (pair Z, seat 0, as the game writes it), one set by hand in the test menu too: no twin seat can be
+// reached then. Written only once the game has written its record (its first start): linked, the pair is
+// then the next start's
 #define ID_SETTINGS 0x1000
 #define ID_SETTINGS_SIZE 0x74
 
@@ -332,8 +332,9 @@ static void eeprom_pair(HANDLE file)
         memcmp(r + 4, "SB", 2) || memcmp(r + 4, r + 8, 4))
         return;
     int pairA = r[0x32] == 2 && r[0x37] == 1;
-    if (k ? pairA && r[0x2B] == k : !pairA || r[0x2B] > 4)
-        return; // as it should be; alone, another pair or seat (set by hand) left as it is
+    // Alone (no LINK, off the local network): SEAT NUMBER SINGLE, whatever a test menu left there
+    if (r[0x2B] == k && pairA == (k != 0))
+        return; // as it should be
     r[0x2B] = (unsigned char)k;
     r[0x32] = k ? 2 : 0;
     r[0x37] = k ? 1 : 0;
