@@ -563,7 +563,7 @@ msgstr "Auto (the PC's camera, else the still picture)"
 msgid "Image fixe"
 msgstr "Still picture"
 
-#: src/common/gameoptions.cpp:46 src/hook/games/namco.cpp:4137 src/hook/games/namco.cpp:4162 src/hook/games/namco.cpp:4173
+#: src/common/gameoptions.cpp:46 src/hook/games/namco.cpp:4141 src/hook/games/namco.cpp:4166 src/hook/games/namco.cpp:4177
 msgid "Lecteur de cartes"
 msgstr "Card reader"
 
@@ -769,12 +769,12 @@ msgid "Les 20 chiffres de ta carte virtuelle. Insert (ou P1_Card) la pose sur le
 msgstr "The 20 digits of your virtual card. Insert (or P1_Card) puts it on the reader. Another number = another profile."
 
 #: src/common/gameoptions.cpp:195
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même ligne sur chacun : 192.168.1.21,192.168.1.22. Vide : la borne reste seule. Pas AUTO pour ce jeu. Pris au prochain lancement."
-msgstr "The real addresses of the cabinets' PCs, cabinet 1 first (it keeps the shop's server box), the same line on each: 192.168.1.21,192.168.1.22. Empty: the cabinet stays alone. Not AUTO for this game. Taken at the next start."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
+msgstr "The real addresses of the cabinets' PCs, cabinet 1 first (it keeps the shop's server box), the same line on each: 192.168.1.21,192.168.1.22. AUTO: the cabinets started within 8 seconds of each other find each other by themselves; no other one: the cabinet plays alone. Empty: the cabinet stays alone. Taken at the next start."
 
 #: src/common/gameoptions.cpp:198
-msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Le SEAT NUMBER du menu de test du jeu doit être le même. Pris au prochain lancement."
-msgstr "Its place in LINK; 0: found from the PC's address in LINK. The game's test menu SEAT NUMBER must be the same. Taken at the next start."
+msgid "Sa place dans LINK, et son siège (1 à 4) ; 0 : trouvée par l'adresse du PC dans LINK. Avec AUTO : la place souhaitée. Pris au prochain lancement."
+msgstr "Its place in LINK, and its seat (1 to 4); 0: found from the PC's address in LINK. With AUTO: the place wished. Taken at the next start."
 
 #: src/common/gameoptions.cpp:205
 msgid "Japonais"
@@ -976,8 +976,8 @@ msgid "Seulement si ta version ne passe pas sans patchs : le fichier de patchs d
 msgstr "Only if your version does not run without patches: segatools' patch file (indrun-321.txt...), in the AMDaemon folder or with its full path. Empty: no patches. Taken at the next start."
 
 #: src/common/gameoptions.cpp:306
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes se trouvent seules sur le réseau. Vide : la borne reste seule. Pris au prochain lancement."
-msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. AUTO: the cabinets find each other on the network. Empty: the cabinet stays alone. Taken at the next start."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
+msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. AUTO: the cabinets started within 8 seconds of each other find each other by themselves; no other one: the cabinet plays alone. Empty: the cabinet stays alone. Taken at the next start."
 
 #: src/common/gameoptions.cpp:309
 msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Siège laissé sur Seul : le siège est ce numéro (1 à 4). Pris au prochain lancement."
@@ -1142,12 +1142,12 @@ msgid "Les 20 chiffres de ta carte. Insert pose ta carte Initial D dans le lecte
 msgstr "Your card's 20 digits. Insert puts your Initial D card in the reader: its data is on ArcServer (a copy in the game's folder, cards\\). Empty: no card, you play as a guest (Insert does nothing); a card bought in the game then gets a number of its own, written here."
 
 #: src/common/gameoptions.cpp:530
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes se trouvent seules. Vide : la borne reste seule. Pris au prochain lancement."
-msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. Each cabinet then has its own network card (192.168.1.11, .12...) and talks to the others; the server box stays on the server (host above). AUTO: the cabinets find each other. Empty: the cabinet stays alone. Taken at the next start."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
+msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. Each cabinet then has its network card (192.168.1.11, .12...) and talks to the others; the server box stays on the server (host above). AUTO: the cabinets started within 8 seconds of each other find each other by themselves; no other one: the cabinet plays alone. Empty: the cabinet stays alone. Taken at the next start."
 
 #: src/common/gameoptions.cpp:535
-msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Les bornes 1 et 2 sont réglées seules en paire A, sièges 1 et 2 (sur une sauvegarde neuve, au deuxième lancement). Pris au prochain lancement."
-msgstr "Its place in LINK; 0: found from the PC's address in LINK. Cabinets 1 and 2 are set by themselves as pair A, seats 1 and 2 (on a new save, at its second start). Taken at the next start."
+msgid "Sa place dans LINK, et son siège (1 à 4, sur une sauvegarde neuve au deuxième lancement) : bornes 1 et 2 en paire A, 3 et 4 en paire B. 0 : trouvée par l'adresse du PC dans LINK. Avec AUTO : la place souhaitée. Pris au prochain lancement."
+msgstr "Its place in LINK, and its seat (1 to 4, on a new save at the second start): cabinets 1 and 2 pair A, 3 and 4 pair B. 0: found from the PC's address in LINK. With AUTO: the place wished. Taken at the next start."
 
 #: src/common/gameoptions.cpp:555
 msgid "D coin et tampons en jeu gratuit"
@@ -2257,35 +2257,35 @@ msgstr "Dashboard (Cabinet mode): the rpm shown (none in a race: 0)"
 msgid "Tableau de bord (mode Cabinet) : lampe %d de la barre (allumée de gauche à droite avec le régime, semble-t-il)"
 msgstr "Dashboard (Cabinet mode): lamp %d of the bar (lit from left to right with the rpm, it seems)"
 
-#: src/hook/games/alls.cpp:3233 src/hook/games/alls.cpp:3357 src/hook/games/alls.cpp:3555
+#: src/hook/games/alls.cpp:3312 src/hook/games/alls.cpp:3436 src/hook/games/alls.cpp:3667
 msgid "Lecteur de cartes Aime"
 msgstr "Aime card reader"
 
-#: src/hook/games/alls.cpp:3243
+#: src/hook/games/alls.cpp:3322
 msgid "Carte moteur du volant (838-15069)"
 msgstr "Wheel motor board (838-15069)"
 
-#: src/hook/games/alls.cpp:3246 src/hook/games/alls.cpp:3388 src/hook/games/alls.cpp:3564
+#: src/hook/games/alls.cpp:3325 src/hook/games/alls.cpp:3467 src/hook/games/alls.cpp:3676
 msgid "Carte des lampes (837-15070)"
 msgstr "Lamp board (837-15070)"
 
-#: src/hook/games/alls.cpp:3256 src/hook/games/alls.cpp:3576
+#: src/hook/games/alls.cpp:3335 src/hook/games/alls.cpp:3688
 msgid "la carte d'E/S IO4 837-15257, via amdaemon"
 msgstr "the IO4 I/O board 837-15257, through amdaemon"
 
-#: src/hook/games/alls.cpp:3378
+#: src/hook/games/alls.cpp:3457
 msgid "la carte JVS 837-14572, via amdaemon"
 msgstr "the JVS board 837-14572, through amdaemon"
 
-#: src/hook/games/alls.cpp:3552
+#: src/hook/games/alls.cpp:3664
 msgid "Afficheur du lecteur de paiement (VFD)"
 msgstr "Payment reader's display (VFD)"
 
-#: src/hook/games/alls.cpp:3567
+#: src/hook/games/alls.cpp:3679
 msgid "Tableau de bord (838-15415)"
 msgstr "Dashboard (838-15415)"
 
-#: src/hook/games/daytona.cpp:373 src/hook/games/ringedge.cpp:1208
+#: src/hook/games/daytona.cpp:373 src/hook/games/ringedge.cpp:1213
 msgid "la borne Model 2 (lampes)"
 msgstr "the Model 2 cabinet (lamps)"
 
@@ -2319,7 +2319,7 @@ msgstr "LED %d (JVS command %02X, number %d), %s, 0 off to 15"
 msgid "intensité (0-15)"
 msgstr "intensity (0-15)"
 
-#: src/hook/games/namco.cpp:3950 src/hook/games/namco.cpp:4036
+#: src/hook/games/namco.cpp:3954 src/hook/games/namco.cpp:4040
 msgid "Carte du moteur du volant"
 msgstr "Wheel's motor board"
 
@@ -3204,6 +3204,21 @@ msgstr "windowsloader %s %s — game selection"
 #: src/launcher/picker.cpp:2019
 msgid "Impossible d'ouvrir la fenêtre de choix du jeu (Direct3D 11)."
 msgstr "Cannot open the game selection window (Direct3D 11)."
+
+#~ msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même ligne sur chacun : 192.168.1.21,192.168.1.22. Vide : la borne reste seule. Pas AUTO pour ce jeu. Pris au prochain lancement."
+#~ msgstr "The real addresses of the cabinets' PCs, cabinet 1 first (it keeps the shop's server box), the same line on each: 192.168.1.21,192.168.1.22. Empty: the cabinet stays alone. Not AUTO for this game. Taken at the next start."
+
+#~ msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Le SEAT NUMBER du menu de test du jeu doit être le même. Pris au prochain lancement."
+#~ msgstr "Its place in LINK; 0: found from the PC's address in LINK. The game's test menu SEAT NUMBER must be the same. Taken at the next start."
+
+#~ msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes se trouvent seules sur le réseau. Vide : la borne reste seule. Pris au prochain lancement."
+#~ msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. AUTO: the cabinets find each other on the network. Empty: the cabinet stays alone. Taken at the next start."
+
+#~ msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes se trouvent seules. Vide : la borne reste seule. Pris au prochain lancement."
+#~ msgstr "The real addresses of the cabinets' PCs, cabinet 1 first, the same line on each: 192.168.1.21,192.168.1.22. Each cabinet then has its own network card (192.168.1.11, .12...) and talks to the others; the server box stays on the server (host above). AUTO: the cabinets find each other. Empty: the cabinet stays alone. Taken at the next start."
+
+#~ msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Les bornes 1 et 2 sont réglées seules en paire A, sièges 1 et 2 (sur une sauvegarde neuve, au deuxième lancement). Pris au prochain lancement."
+#~ msgstr "Its place in LINK; 0: found from the PC's address in LINK. Cabinets 1 and 2 are set by themselves as pair A, seats 1 and 2 (on a new save, at its second start). Taken at the next start."
 
 #~ msgid "Start (semble-t-il)"
 #~ msgstr "Start (it seems)"

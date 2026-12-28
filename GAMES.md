@@ -674,7 +674,7 @@ keep their files' sizes.
 | `WHEEL_FAST_START` | true, false (false) | A shorter start of the wheel with the emulated board; keep false when the emulated board drives a real motor |
 | `SOUND_MUSIC`, `SOUND_ENGINE`, `SOUND_EFFECTS` | 0 to 200 (100) | 8 Infinity only: the music's, the engines' and the other sounds' volume, in % (see Sound) |
 | `LINK` | empty, addresses, `AUTO` (empty) | The PCs of the in-store battle, cabinet 1 first |
-| `CABINET` | 0 to 8 (0) | Number in the link, the seat for 1 and 2; 0: from the PC's address |
+| `CABINET` | 0 to 8 (0) | Number in the link, the seat for 1 to 4; 0: from the PC's address. With `AUTO`: the number wished |
 
 **Controls**
 
@@ -725,12 +725,13 @@ supercharger, the revs) and the rest (voices, start signals, effects, tyres, roa
 on the cabinet. Above 100 % a group is made louder, which may clip with the others loud too.
 
 **Link**
-- Local, the in-store battle: two seats, cabinets 1 and 2 of `LINK`. windowsloader writes pair A, seats 1 and
-  2, into the game's settings (on an empty save, at the second start) and takes it back without `LINK`. A
-  third cabinet and up keep the settings of their test menu. Each cabinet has its own network card,
+- Local, the in-store battle: the seat is the cabinet's number, 1 and 2 pair A, 3 and 4 pair B. windowsloader
+  writes it into the game's settings (on an empty save, at the second start) and puts `SINGLE` back without
+  `LINK`; a fifth cabinet and up keep the settings of their test menu. Each cabinet has its own network card,
   192.168.1.(10+k), and its own board serial number. The games' UDP broadcasts go to `TITLE_HOST` and to the
-  other PCs. A server with the shop's server box is needed, on a PC that is no cabinet. `LINK = AUTO` works,
-  but written addresses are the advised setting. Checked on two real cabinets: 8 Infinity kept its pair and
+  other PCs. A server with the shop's server box is needed, on a PC that is no cabinet. `LINK = AUTO`: the
+  cabinets started within 8 s of the first find each other and take their seats; none found, the cabinet
+  plays alone. Checked on two real cabinets: 8 Infinity kept its pair and
   opened co-op and in-store battle, 7 AAX kept its pair, 6 AA found both sides, up to the screen before the
   race.
 - Online: an ArcServer named by `TITLE_HOST`. It brings ALL.Net and the player's card (HTTP, `TITLE_PORT`),
@@ -786,8 +787,8 @@ guest on a PC and start without a server on real cabinets; 2.30's in-store battl
 | `FREE_PLAY` | true, false (true) | Free play, written to the board's EEPROM; on an empty save, from the next start |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
-| `LINK` | empty or addresses (empty) | The PCs of the in-store battle, cabinet 1 first; no `AUTO` for this game |
-| `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address |
+| `LINK` | empty, addresses, `AUTO` (empty) | The PCs of the in-store battle, cabinet 1 first; `AUTO`: found before the start |
+| `CABINET` | 0 to 8 (0) | Number in the link, the seat for 1 to 4; 0: from the PC's address. With `AUTO`: the number wished |
 
 **Controls**
 
@@ -817,9 +818,10 @@ strength. The direction was checked with the game's FORCE FEEDBACK TEST.
 **Link**
 - Local, the in-store battle: addresses in `LINK` on every PC. Each cabinet has its own card,
   192.168.172.(10+k), and its own board serial number; the game's broadcasts are sent to each PC. The shop's
-  server box runs on cabinet 1 only. SEAT NUMBER in the game's test menu must be the cabinet's number. Played
-  with two real cabinets in Ver.2.30, ArcServer on a third PC. With 1.31: not known (the correction of the
-  game's own address is made for 2.30). `CABINET` goes to 8; more than two never checked.
+  server box runs on cabinet 1 only. windowsloader writes SEAT NUMBER, the cabinet's number (1 to 4), into the
+  game's settings, `SINGLE` without `LINK` (on an empty save, at the second start). Played
+  with two real cabinets in Ver.2.30, ArcServer on a third PC. With 1.31 it does not link: the correction
+  of the game's own address is made for 2.30. `CABINET` goes to 8; more than two never checked.
 - Online: an ArcServer or ARTEMiS named by `TITLE_HOST`: ALL.Net (`TITLE_PORT`), Aime (22345) and the user
   database (10000). It brings the cards and the players' profiles. Without it ALL.Net and Aime are played on
   the PC and the game runs as a guest.
@@ -888,7 +890,7 @@ hidden from it (it opens each one, 11 s when its server is away), but the copy's
 | `NOTICES_FAST_START` | `true`, `false` (`false`) | The start's two notices shown 0.3 s and 0.2 s instead of 5 s and 10 s |
 | `INDRUN_PATCH` | file name (empty) | Fallback only: a patch file for `IndRun.dll`, segatools' format |
 | `LINK` | empty, addresses, `AUTO` (empty) | The shop's PCs, cabinet 1 first |
-| `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address. Only 1 to 4 are seats |
+| `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address. Only 1 to 4 are seats. With `AUTO`: the number wished |
 
 **Controls**
 
@@ -937,7 +939,6 @@ lights, `brightSeatL` and `brightSeatR` (0 to 255). The Aime reader's LED: `brig
 
 **Known limits**
 - Never checked on a real cabinet, nor with a second one.
-- With an empty write folder, the seat switches and free play are taken from the second start.
 
 ### Sega World Drivers Championship (`swdc`)
 
@@ -964,6 +965,13 @@ cabinet. The game's texts are Japanese.
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
 | `LINK` | empty, `AUTO`, addresses (empty) | The shop's PCs, main cabinet first |
 | `VIRTUAL_DISPLAY` | `AUTO`, `<width>x<height>`, `OFF` (`AUTO`) | Screen size told to the game; `AUTO`: 1280x720 when the real screen is smaller |
+
+**Linked**: `LINK` gives the shop's race, Local Race then "Play with friends here?" Yes and the same course on
+each cabinet (checked with two cabinets, addresses and `AUTO`). Cabinet 1 is the main one, with the matching
+server the others join (TCP 55000); the race itself goes from cabinet to cabinet by UDP. With `AUTO` the first
+cabinet started is the main one. Without the main cabinet the others go past "CONNECT MAIN CABINET" about 45 s
+after their start and race alone; it is found again once started. While another cabinet of `LINK` is off, a race
+starts after a wait of 15 s. The firewall must let the game in (TCP 55000, UDP).
 
 **Controls**
 
@@ -992,10 +1000,10 @@ strength.
 - Local: `LINK` on every PC; a cabinet's place comes from its PC's address in the list, the first one being
   the main cabinet (with `AUTO`, the first one started). Each cabinet has its own card, 192.168.172.(10+k);
   the broadcasts (UDP 40257) are sent to each PC. `LINK` takes up to 8 addresses; the game's own limit is not
-  known, and no linked race is recorded.
+  known.
 - Online: an ArcServer or ARTEMiS named by `TITLE_HOST` (title server on `TITLE_PORT`, Aime on 22345): cards
   and profiles. Without it ALL.Net, Aime and the title server are played on the PC and the game runs as a
-  guest. The matching server is a local stand-in that finds no opponent: no online race.
+  guest. The matching server is a stand-in for the cabinets of `LINK` only: no online race.
 
 **Lamps and outputs**: the I/O board's 14 outputs as `RawLamps`, with `LampStart`, `LampView1` (`lamp0`, `lamp1`),
 `LampUp`, `LampDown`, `LampLeft`, `LampRight` (`lamp6` to `lamp9`). Full cabinet: `speed`, `gear`, `rpm`, `dash_lamp0` to
@@ -1004,7 +1012,7 @@ strength.
 the servoboard.
 
 **Known limits**
-- No network race: the matching answers one player only.
+- Linked: never with more than two cabinets.
 - The wheel's buttons and paddles do nothing with `CABINET = MINI`.
 - The service menu's force feedback test shows "CHECKING..." for up to 20 seconds before it opens.
 - As a guest, "Continue?" starts on No: the left paddle goes to Yes, Start confirms.

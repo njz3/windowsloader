@@ -1049,6 +1049,9 @@ static int WSAAPI l_connect(SOCKET s, const sockaddr *a, int len)
         return 0;
     if (!pc && !local(to->sin_addr.s_addr) && wl_system_address_allowed(to->sin_addr.s_addr)) // a server the user named
         return o_connect(s, a, len);
+    // ALL.Net's own address is no server's: only allnet.cpp's connect, behind this one, knows where it leads
+    if (!pc && !local(to->sin_addr.s_addr) && wl_allnet_takes(a, len))
+        return o_connect(s, a, len);
     if (!pc && !local(to->sin_addr.s_addr))
     {
         refused("connect", to);

@@ -309,18 +309,19 @@ static const unsigned char g_creditDefault[RECORD] = {0, 0, 0, 0, 0, 0, 0, 0, 0x
 // Initial D 6 to 8's own settings record at 0x1000 (0x74 bytes, a CRC32 of its other bytes, its copy
 // right after, its game id twice at +4): its test menu's shop battle settings, +0x2B the SEAT NUMBER,
 // +0x32 and +0x37 the pair (2 and 1: pair A; 0 and 0 a cabinet alone, pair Z, which never looks for
-// its twin seat). Linked (LINK), cabinets 1 and 2 are seats 1 and 2 of pair A, as an Initial D 8 set
-// by hand in its test menu (a third cabinet keeps its own settings). Without LINK, pair A with seat 1
-// or 2 (what LINK writes; one set by hand in the test menu looks the same) is a cabinet alone again
-// (pair Z, seat 0, as the game writes it): without LINK, no twin seat can be reached. Written only once
-// the game has written its record (its first start): linked, the pair is then the next start's
+// its twin seat). The SEAT NUMBER is the shop's seat, 1 to 4: its test menu writes A1 (LEFT) 1, A2 (RIGHT) 2,
+// B1 3, B2 4, the pair's letter 'A' + (seat - 1) / 2 for the game (Initial D 8 +0xa25912). Linked (LINK),
+// cabinet k is seat k: cabinets 1 and 2 pair A, 3 and 4 pair B. Without LINK, always a cabinet alone
+// (pair Z, seat 0, as the game writes it), one set by hand in the test menu too: no twin seat can be
+// reached then. Written only once the game has written its record (its first start): linked, the pair is
+// then the next start's
 #define ID_SETTINGS 0x1000
 #define ID_SETTINGS_SIZE 0x74
 
 static void eeprom_pair(HANDLE file)
 {
     int k = wl_link_count() > 0 ? wl_link_cabinet() : 0;
-    if (k < 0 || k > 2 || strncmp(g_game->name, "initiald", 8))
+    if (k < 0 || k > 4 || strncmp(g_game->name, "initiald", 8))
         return;
     unsigned char r[ID_SETTINGS_SIZE];
     OVERLAPPED ov;
@@ -331,11 +332,15 @@ static void eeprom_pair(HANDLE file)
         memcmp(r + 4, "SB", 2) || memcmp(r + 4, r + 8, 4))
         return;
     int pairA = r[0x32] == 2 && r[0x37] == 1;
-    if (k ? pairA && r[0x2B] == k : !pairA || r[0x2B] > 2)
-        return; // as it should be; alone, another pair or seat (set by hand) left as it is
+    // Alone (no LINK, off the local network): SEAT NUMBER SINGLE, whatever a test menu left there
+    if (r[0x2B] == k && pairA == (k != 0))
+        return; // as it should be
     r[0x2B] = (unsigned char)k;
-    r[0x32] = k ? 2 : 0;
-    r[0x37] = k ? 1 : 0;
+    if (k || pairA) // a seat set by hand: the rest as the game wrote it
+    {
+        r[0x32] = k ? 2 : 0;
+        r[0x37] = k ? 1 : 0;
+    }
     *(unsigned *)r = wl_crc32(r + 4, sizeof r - 4);
     for (DWORD copy = ID_SETTINGS; copy <= ID_SETTINGS + ID_SETTINGS_SIZE; copy += ID_SETTINGS_SIZE)
     {
@@ -344,7 +349,7 @@ static void eeprom_pair(HANDLE file)
         WriteFile(file, r, sizeof r, &done, &ov);
     }
     if (k)
-        wl_log("eeprom: shop battle settings: pair A, SEAT NUMBER %d (cabinet %d of LINK)", k, k);
+        wl_log("eeprom: shop battle settings: pair %c, SEAT NUMBER %d (cabinet %d of LINK)", 'A' + (k - 1) / 2, k, k);
     else
         wl_log("eeprom: shop battle settings: a cabinet alone again (pair Z), as before LINK");
 }
@@ -1585,13 +1590,14 @@ static void made_up_answer(const char *challenge, int bytes, char *answer, size_
 }
 
 // A path between PowerShell's single quotes: one of its own (Jeux d'arcade) would end them
+static const wchar_t PS_QUOTES[] = L"'\x2018\x2019\x201A\x201B"; // what PowerShell takes for a single quote
 static void ps_quoted(wchar_t *path, size_t size)
 {
     wchar_t out[2 * MAX_PATH];
     size_t n = 0;
     for (const wchar_t *p = path; *p && n + 2 < 2 * MAX_PATH; p++)
     {
-        if (*p == L'\'')
+        if (wcschr(PS_QUOTES, *p))
             out[n++] = *p;
         out[n++] = *p;
     }
@@ -1601,9 +1607,67 @@ static void ps_quoted(wchar_t *path, size_t size)
 
 // mxmaster.foreground.next=<program>: the game asks the system for the next program and quits
 // (Initial D 8: 3 = its test mode, sent when Test is pressed; 1 = the game). On a cabinet mxmaster
-// starts it; here a hidden helper waits for this process to end and runs the launcher again on the
-// same game and log, leaving testmode.next for the test mode (read by id8_system_init).
+// starts it; here the launcher does (WL_EXIT_TEST_MODE), but in agent mode, where it starts none: a hidden
+// helper waits for this process to end and runs the launcher again on the same game with the options
+// that change where and how it runs, and -t for the test mode (read by id8_system_init).
 static int g_inTestMode; // this run is the game's test mode (testmode.next or -t)
+
+// One more argument of Start-Process: quoted for the launcher, in a PowerShell string, itself in
+// powershell.exe's command line. A backslash counts only before a quote, where each reading halves them
+static void ps_argument(wchar_t *args, size_t size, const wchar_t *option, const wchar_t *value)
+{
+    size_t n = wcslen(args), slashes = 0;
+    if (!value[0])
+        return;
+    if (n + wcslen(option) + 4 * wcslen(value) + 16 >= size)
+    {
+        wl_log("ringedge: %S not given to the game started again: too long", option);
+        return;
+    }
+    n += swprintf(args + n, size - n, L"'%s','\\\"", option);
+    for (const wchar_t *p = value; *p; p++)
+    {
+        if (wcschr(PS_QUOTES, *p))
+            args[n++] = *p;
+        for (size_t k = 0; *p == L'"' && k < 3 * slashes + 3; k++)
+            args[n++] = L'\\';
+        slashes = *p == L'\\' ? slashes + 1 : 0;
+        args[n++] = *p;
+    }
+    for (size_t k = 0; k < 3 * slashes + 1; k++)
+        args[n++] = L'\\';
+    wcscpy_s(args + n, size - n, L"\"',");
+}
+
+// Started for its test mode, -t added last by the launcher: the game's folder may hold " -t" too
+static int test_argument(void)
+{
+    const wchar_t *line = GetCommandLineW();
+    const size_t n = wcslen(line);
+    return n >= 3 && !wcscmp(line + n - 3, L" -t");
+}
+
+// The launcher's own options, given again: without its write folder and its settings the game would write
+// in its own folder, and with LINK = AUTO search for cabinets whose search is over (--set has those found)
+static void options_again(wchar_t *args, size_t size)
+{
+    static wchar_t value[8192];
+    static const struct
+    {
+        const wchar_t *env, *option;
+    } paths[] = {{WL_ENV_LOG, L"--log"}, {WL_ENV_WRITE_DIR, L"--write-dir"}, {WL_ENV_SEED_DIR, L"--seed-dir"}, {WL_ENV_INI, L"-c"}};
+    for (const auto &o : paths)
+        if (GetEnvironmentVariableW(o.env, value, MAX_PATH))
+            ps_argument(args, size, o.option, value);
+    if (GetEnvironmentVariableW(WL_ENV_IOLIMIT, value, MAX_PATH))
+        ps_argument(args, size, L"--iolimit", value);
+    if (GetEnvironmentVariableW(WL_ENV_WINDOWED, value, MAX_PATH) && !wcscmp(value, L"0"))
+        wcscat_s(args, size, L"'--fullscreen',");
+    const DWORD n = GetEnvironmentVariableW(WL_ENV_SET, value, 8192);
+    wchar_t *next = NULL;
+    for (wchar_t *line = n && n < 8192 ? wcstok_s(value, L"\n", &next) : NULL; line; line = wcstok_s(NULL, L"\n", &next))
+        ps_argument(args, size, L"--set", line);
+}
 
 static void relaunch_after_exit(int program)
 {
@@ -1615,7 +1679,8 @@ static void relaunch_after_exit(int program)
     static LONG once;
     if (InterlockedExchange(&once, 1))
         return;
-    wchar_t game[2 * MAX_PATH], dll[2 * MAX_PATH], log[2 * MAX_PATH] = L"", cmd[8 * MAX_PATH];
+    wchar_t game[2 * MAX_PATH], dll[2 * MAX_PATH];
+    static wchar_t args[24000], cmd[30000]; // a command line's limit is 32767
     GetModuleFileNameW(NULL, game, MAX_PATH);
     HMODULE self = NULL;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -1625,26 +1690,14 @@ static void relaunch_after_exit(int program)
     if (!slash)
         return;
     wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - dll), L"windowsloader.exe");
-    GetEnvironmentVariableW(L"WINDOWSLOADER_LOG", log, MAX_PATH);
-    if (program == 3)
-    {
-        wchar_t marker[MAX_PATH];
-        swprintf(marker, MAX_PATH, L"%stestmode.next", g_dir);
-        HANDLE f = CreateFileW(marker, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, 0, NULL);
-        if (f != INVALID_HANDLE_VALUE)
-            CloseHandle(f);
-    }
     // Start-Process gets each argument quoted ('\"path\"'): the game's folder has spaces and brackets
     ps_quoted(game, 2 * MAX_PATH);
     ps_quoted(dll, 2 * MAX_PATH);
-    ps_quoted(log, 2 * MAX_PATH);
-    wchar_t args[2 * MAX_PATH + 64] = L"";
-    if (log[0])
-        swprintf(args, sizeof args / sizeof args[0], L"'--log','\\\"%s\\\"',", log);
+    options_again(args, sizeof args / sizeof args[0]);
     swprintf(cmd, sizeof cmd / sizeof cmd[0],
              L"powershell.exe -NoProfile -WindowStyle Hidden -Command \"Wait-Process -Id %lu -ErrorAction SilentlyContinue; "
-             L"Start-Sleep -Seconds 2; Start-Process -FilePath '%s' -ArgumentList %s'\\\"%s\\\"'\"",
-             GetCurrentProcessId(), dll, args, game);
+             L"Start-Sleep -Seconds 2; Start-Process -FilePath '%s' -ArgumentList %s'\\\"%s\\\"'%s\"",
+             GetCurrentProcessId(), dll, args, game, program == 3 ? L",'-t'" : L"");
     STARTUPINFOW si = {sizeof si};
     PROCESS_INFORMATION pi;
     // out of the launcher's job, which kills the game's children when the game quits
@@ -1670,15 +1723,13 @@ static int pcp_answer(const char *request, char *response, size_t size)
     command[n] = 0;
     char value[256];
     wl_pcp_value(request, command, value, sizeof value);
-    // Initial D 7 and 8 started by the launcher: its handover below, the game started again with the
-    // same settings (--set LINK and CABINET, the write folder), where the helper's launch passes the
-    // log alone. Initial D 6 always takes the helper's way (relaunch_after_exit), its link's options
-    // not kept across: the launcher's way is untested with it
+    // Initial D 6, 7 and 8 started by the launcher: its handover below, the game started again with the
+    // same settings and the same write folder
     wchar_t agent[4] = L"";
     int byLauncher = !GetEnvironmentVariableW(L"WINDOWSLOADER_AGENT", agent, 4) || wcscmp(agent, L"1");
     if (!strcmp(command, "mxmaster.foreground.next") && value[0] >= '0' && value[0] <= '9' &&
         (!strcmp(g_game->name, "initiald8") || !strcmp(g_game->name, "initiald7") || !strcmp(g_game->name, "initiald6")) &&
-        !(byLauncher && strcmp(g_game->name, "initiald6")))
+        !byLauncher)
         relaunch_after_exit(atoi(value));
     // The program the cabinet runs next, the game then ending itself: Initial D 7 sends
     // "mxmaster.foreground.next=3" both when Test is held in the game and at its test mode's EXIT,
@@ -1688,7 +1739,7 @@ static int pcp_answer(const char *request, char *response, size_t size)
     // -t. Otherwise it only closes, its test menu out of reach (free play, the card stocker's cleaning)
     else if (!strcmp(command, "mxmaster.foreground.next") && value[0] >= '0' && value[0] <= '9' && !g_game->testMode)
     {
-        int inTest = wcsstr(GetCommandLineW(), L" -t") != NULL;
+        int inTest = g_inTestMode || test_argument();
         wl_system_exit_code(inTest ? WL_EXIT_GAME_MODE : WL_EXIT_TEST_MODE);
         wl_log("pcp: the cabinet's next program (%s): %s when this one ends", value, inTest ? "the game, started again without -t" : "the test mode, started again with -t");
     }
@@ -2323,7 +2374,7 @@ static void id8_net_shutdown_timeout(void)
 // Test mode boot. The system object (+0xfa8068) has a test mode flag at +4: its init (+0x2a5990)
 // then takes the test mode path (no network...) and seqStartup (+0x41e340) opens seqTestmode instead
 // of the game. On a cabinet the system relaunches the game for its test mode after
-// "mxmaster.foreground.next=3"; here a file testmode.next beside the game asks for it.
+// "mxmaster.foreground.next=3"; here -t does, or a file testmode.next beside the game.
 typedef int(__fastcall *Id8SystemInit)(unsigned char *self, void *edx);
 static Id8SystemInit oId8SystemInit;
 static int __fastcall id8_system_init(unsigned char *self, void *edx)
@@ -2336,7 +2387,13 @@ static int __fastcall id8_system_init(unsigned char *self, void *edx)
         self[4] = 1;
         wl_log("%s: started in test mode (testmode.next)", A->tag);
     }
-    // -t on the command line sets the same flag (+0x67A69A on Initial D 7)
+    // Initial D 7 sets the same flag for -t by itself (+0x67A69A); Initial D 6's program is packed, whether it
+    // does is not known
+    if (self && !self[4] && test_argument())
+    {
+        self[4] = 1;
+        wl_log("%s: started in test mode (-t)", A->tag);
+    }
     int r = oId8SystemInit(self, edx);
     if (self && self[4])
         g_inTestMode = 1;
@@ -2379,6 +2436,8 @@ static void id8_skip_restore_hook(void)
     unsigned char *init = (unsigned char *)GetModuleHandleW(NULL) + A->sysInit;
     if (init[0] == 0x6A && init[1] == 0xFF)
         wl_hook_code(init, (void *)id8_system_init, (void **)&oId8SystemInit, "Initial D 8 system init (test mode boot)");
+    else
+        wl_log("%s: its system init not found: its test mode may not open", A->tag);
     unsigned char *at = (unsigned char *)GetModuleHandleW(NULL) + A->skipRestore;
     if (at[0] == 0x83 && at[1] == 0xEC)
         wl_hook_code(at, (void *)id8_skip_restore_check, (void **)&oId8SkipRestoreCheck,

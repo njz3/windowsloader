@@ -926,6 +926,13 @@ static void gone_add(const wchar_t *full)
     }
 }
 
+void wl_files_gone(const wchar_t *path)
+{
+    wchar_t full[WL_PATH], over[WL_PATH];
+    if (overlay_path(path, full, over))
+        gone_add(full);
+}
+
 // For reading: the write folder's file when it is there, else path; a file removed (gone_add): the
 // write folder's path, where it is missing
 static const wchar_t *ov_read(const wchar_t *path, wchar_t *buf)

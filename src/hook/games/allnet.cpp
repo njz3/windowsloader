@@ -34,6 +34,7 @@
 // - the Aime server (below) gives every card the same user, unless TITLE_SERVER=ARTEMIS: the
 //   cards' lookups and registrations are then asked of Artemis's Aimedb (TITLE_HOST:22345).
 
+#define _WINSOCK_DEPRECATED_NO_WARNINGS
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #include <windows.h>
@@ -54,6 +55,7 @@
 #define TITLE_PORT 40181  // the title server, in the game
 #define AIME_PORT 40182   // the Aime server, in amdaemon
 #define MATCHING_PORT 55000 // UNetBattleClient, matching_server_* from the title server
+static int matching_main_here(void);
 
 static int g_serverPort = SERVER_PORT; // this process's server's
 #define ALLNET_ADDRESS "192.0.2.1"     // ALL.Net's names' answer
@@ -609,6 +611,49 @@ static unsigned long aime_artemis_ip(void)
     return (unsigned long)g_titleIp;
 }
 
+// Where a connection to one of the servers goes: a port of this PC's own servers, or
+#define TO_NONE 0         // none of them: left as it is
+#define TO_TITLE (-1)     // TITLE_HOST:TITLE_PORT
+#define TO_TITLE_PORT (-2) // TITLE_HOST, the port as it is
+static int server_of(const sockaddr_in *in, unsigned long titleIp)
+{
+    int allnet = in->sin_addr.s_addr == ALLNET_ADDRESS_N;
+    if (in->sin_port == htons(80))
+    {
+        // ALL.Net PowerOn (192.0.2.1:80): Artemis TITLE_HOST:TITLE_PORT, else local :40180
+        if (allnet)
+            return titleIp ? TO_TITLE : g_serverPort;
+        // Title host:80 (uri from PowerOn) -> TITLE_HOST:TITLE_PORT. ID8's AUTH client often writes
+        // the peer IP in host order into sin_addr (10.1.168.192 for 192.168.1.10), so match both.
+        if (!titleIp)
+            return TO_NONE;
+        unsigned long gwNet = inet_addr(g_router[0] ? g_router : "192.168.1.1");
+        unsigned long gwHost = gwNet != INADDR_NONE ? ntohl(gwNet) : 0xC0A80101u;
+        if (in->sin_addr.s_addr == titleIp || in->sin_addr.s_addr == ntohl(titleIp) ||
+            (gwNet != INADDR_NONE && (in->sin_addr.s_addr == gwNet || in->sin_addr.s_addr == gwHost)))
+            return TO_TITLE;
+        return TO_NONE;
+    }
+    // The Aime server stays on this PC even when TITLE_SERVER=ARTEMIS: with hello and campaigns
+    // forwarded to Artemis :22345, amdaemon closes the reader and the attract screen shows "Aime
+    // under maintenance". Only the cards' lookups are asked of Artemis (aime_answer).
+    if (allnet && in->sin_port == htons(22345))
+        return AIME_PORT;
+    // Billing HTTPS (ib.naominet.jp:8443) → Artemis billing (needs :8443 open on TITLE_HOST).
+    if (allnet && titleIp && in->sin_port == htons(8443))
+        return TO_TITLE_PORT;
+    return TO_NONE;
+}
+
+static int g_connectTaken; // this process's connections come here (allnet_connect)
+
+int wl_allnet_takes(const sockaddr *a, int len)
+{
+    if (!g_connectTaken || !a || len < (int)sizeof(sockaddr_in) || a->sa_family != AF_INET)
+        return 0;
+    return server_of((const sockaddr_in *)a, title_artemis() ? aime_artemis_ip() : 0) != TO_NONE;
+}
+
 // ALL.Net's HTTP (192.0.2.1:80 once its name is answered) to the server, Aime's (192.0.2.1:22345) to
 // the Aime server; TITLE_SERVER=ARTEMIS sends ALL.Net's HTTP and the title host's port 80 to
 // TITLE_HOST:TITLE_PORT. 1 when the connection is redirected, to then filled
@@ -618,56 +663,31 @@ static int to_server(const sockaddr *a, int len, sockaddr_in *to, const char *ho
     if (a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET)
     {
         static volatile LONG logged;
-        // The Aime server stays on this PC even when TITLE_SERVER=ARTEMIS: with hello and campaigns
-        // forwarded to Artemis :22345, amdaemon closes the reader and the attract screen shows "Aime
-        // under maintenance". Only the cards' lookups are asked of Artemis (aime_answer).
         unsigned long titleIp = title_artemis() ? aime_artemis_ip() : 0;
         int titlePort = g_titleHostPort > 0 && g_titleHostPort < 65536 ? g_titleHostPort : 80;
-        // ALL.Net PowerOn (192.0.2.1:80): Artemis TITLE_HOST:TITLE_PORT, else local :40180.
-        // Aimedb :22345 stays local.
-        int port = 0;
-        if (in->sin_addr.s_addr == ALLNET_ADDRESS_N)
-        {
-            if (in->sin_port == htons(80))
-                port = titleIp ? -1 : g_serverPort; // -1: the title host, below
-            else if (in->sin_port == htons(22345))
-                port = AIME_PORT;
-        }
-        // Title host:80 (uri from PowerOn) -> TITLE_HOST:TITLE_PORT. ID8's AUTH client often writes
-        // the peer IP in host order into sin_addr (10.1.168.192 for 192.168.1.10), so match both.
-        int titleProxy = 0;
-        if (titleIp && in->sin_port == htons(80))
-        {
-            unsigned long titleHost = ntohl(titleIp);
-            unsigned long gwNet = inet_addr(g_router[0] ? g_router : "192.168.1.1");
-            unsigned long gwHost = gwNet != INADDR_NONE ? ntohl(gwNet) : 0xC0A80101u;
-            if (in->sin_addr.s_addr == titleIp || in->sin_addr.s_addr == titleHost ||
-                (gwNet != INADDR_NONE && (in->sin_addr.s_addr == gwNet || in->sin_addr.s_addr == gwHost)))
-                titleProxy = 1;
-        }
+        int port = server_of(in, titleIp);
         static volatile LONG loggedLocal;
         int local = in->sin_addr.s_addr == htonl(INADDR_LOOPBACK);
         if (InterlockedIncrement(local ? &loggedLocal : &logged) <= 80)
         {
             const unsigned char *b = (const unsigned char *)&in->sin_addr;
-            if (titleProxy || port < 0)
+            if (port == TO_TITLE)
             {
                 const unsigned char *t = (const unsigned char *)&titleIp;
                 wl_log("allnet: %s %u.%u.%u.%u:%u -> %u.%u.%u.%u:%d (Artemis)", how, b[0], b[1], b[2], b[3], ntohs(in->sin_port), t[0],
                        t[1], t[2], t[3], titlePort);
             }
             else
-                wl_log("allnet: %s %u.%u.%u.%u:%u%s", how, b[0], b[1], b[2], b[3], ntohs(in->sin_port), port ? " -> this PC's server" : "");
+                wl_log("allnet: %s %u.%u.%u.%u:%u%s", how, b[0], b[1], b[2], b[3], ntohs(in->sin_port), port > 0 ? " -> this PC's server" : "");
         }
-        if (titleProxy || port < 0)
+        if (port == TO_TITLE)
         {
             *to = *in;
             to->sin_addr.s_addr = titleIp;
             to->sin_port = htons((u_short)titlePort);
             return 1;
         }
-        // Billing HTTPS (ib.naominet.jp:8443) → Artemis billing (needs :8443 open on TITLE_HOST).
-        if (titleIp && in->sin_addr.s_addr == ALLNET_ADDRESS_N && in->sin_port == htons(8443))
+        if (port == TO_TITLE_PORT)
         {
             *to = *in;
             to->sin_addr.s_addr = titleIp;
@@ -766,6 +786,22 @@ static int(WSAAPI *oconnect)(SOCKET, const sockaddr *, int);
 static int WSAAPI allnet_connect(SOCKET s, const sockaddr *a, int len)
 {
     sockaddr_in rewritten, mapped;
+    if (a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET && ((const sockaddr_in *)a)->sin_port == htons(MATCHING_PORT) &&
+        g_serverPort == TITLE_PORT && wl_link_count() && wl_link_cabinet() != 1 && wl_link_ip(1))
+    {
+        // SWDC's matching server: the main cabinet's, or without it this cabinet's own (wl_allnet_matching).
+        // Before LINK's PCs: the game may call the main cabinet by its address too
+        int here = matching_main_here();
+        sockaddr_in server = *(const sockaddr_in *)a;
+        server.sin_addr.s_addr = here ? wl_link_ip(1) : wl_link_local();
+        int r = oconnect(s, (const sockaddr *)&server, sizeof server);
+        DWORD err = WSAGetLastError();
+        static volatile LONG told;
+        if (InterlockedIncrement(&told) <= 20)
+            wl_log("allnet: matching: connect to %s -> %d (%lu)", here ? "the main cabinet's" : "this cabinet's own, the main one does not answer", r, r ? err : 0);
+        WSASetLastError(err);
+        return r;
+    }
     if (a && len >= (int)sizeof(sockaddr_in) && a->sa_family == AF_INET && wl_link_count() &&
         (((const sockaddr_in *)a)->sin_addr.s_addr & 0xFF) != 127) // 127.0.0.1: this cabinet's own servers
     {
@@ -1861,7 +1897,7 @@ static DWORD WINAPI server_thread(void *unused)
 // CommandInterface::command(MATCHING) fails ([Command+0x3c] stays 0). MATCHING (0x0a)
 // is answered with Complete (0x12): UserCount=1, MatchingID=1. The player list waits
 // on that callback; without it UpdateTimeoutLeftTime fires (~23s). Each cabinet is matched
-// alone: no race between cabinets comes from this server.
+// alone; linked, matching_linked below puts the shop's cabinets in the same race.
 #define MATCHING_XOR 0x73
 #define MATCHING_TYPE_MATCHING 0x0a
 #define MATCHING_TYPE_TEST 0x0c
@@ -1880,6 +1916,10 @@ static int matching_frame_len(unsigned char type)
         return 9;
     case MATCHING_TYPE_MATCHING:
         return 37;
+    case 0x10: // the game leaves (linked)
+        return 5;
+    case 0x18: // its address for another cabinet (linked)
+        return 27;
     default:
         return 0;
     }
@@ -1944,10 +1984,308 @@ static void matching_handle(SOCKET c, unsigned char *pkt, int n)
     }
 }
 
+// Linked ([Game.swdc] LINK): the main cabinet's server matches the shop's cabinets, the others join
+// it there (allnet_connect). As fmp2p's own server does (the game's reader, +0x262a50; every
+// number XOR 0x73, an address in clear only in 0x18):
+//   0x0b  peer, seconds left, 1: on the same network    -> the game answers 0x18, its own address for that peer
+//   0x18  its number, the peer's, its address (16 characters) and UDP port, given to the peer as
+//   0x0f  its number, address and port                  -> the game sends 0x02, its player's card, straight to it
+//   0x14  the match's number, seconds left
+//   0x12  complete: taken only once the cards of all the others are there
+//   0x10  the game leaves; 0x11 its answer, 0x0d says it to the others
+// 0x0f is said again each second until the end: a card sent before the other cabinet knows the
+// address it comes from is lost, the game keeps the first one it gets
+#define MATCHING_TYPE_LEFT 0x0d
+#define MATCHING_TYPE_ENTRY 0x0b
+#define MATCHING_TYPE_ADDRESS 0x0f
+#define MATCHING_TYPE_CANCEL 0x10
+#define MATCHING_TYPE_CANCELED 0x11
+#define MATCHING_TYPE_TIME 0x14
+#define MATCHING_TYPE_LOCAL 0x18
+#define MATCHING_SEATS 8
+#define MATCHING_WAIT 15 // seconds: the game's own count is 23
+#define MATCHING_LAST 4  // at least this long after an arrival
+#define MATCHING_CARDS 2 // and after the last address, for the cards
+#define MATCHING_MOST 21 // a missing address is no longer waited for this long after the first arrival
+
+struct MatchingSeat
+{
+    SOCKET socket; // INVALID_SOCKET: nobody
+    int waiting;   // asked for a match, not started yet
+    unsigned int entry[8];
+    unsigned char address[MATCHING_SEATS][18]; // for each other cabinet: 16 characters, the port
+    unsigned char known[MATCHING_SEATS];
+};
+static MatchingSeat g_seats[MATCHING_SEATS]; // cabinet k's, its number k
+static SRWLOCK g_seatsLock = SRWLOCK_INIT;
+static unsigned int g_matchingNumber;
+
+static unsigned int matching_u32(const unsigned char *p)
+{
+    unsigned int v;
+    memcpy(&v, p, 4);
+    return v ^ 0x73737373u;
+}
+
+static void matching_say(int seat, unsigned char type, const void *body, int n)
+{
+    unsigned char p[64];
+    p[0] = type;
+    for (int i = 0; i < n; i++)
+        p[1 + i] = ((const unsigned char *)body)[i] ^ MATCHING_XOR;
+    matching_send(g_seats[seat].socket, p, n + 1);
+}
+
+static void matching_say_address(int to, int of)
+{
+    unsigned char b[22];
+    unsigned int id = of + 1;
+    memcpy(b, &id, 4);
+    memcpy(b + 4, g_seats[of].address[to], 18);
+    matching_say(to, MATCHING_TYPE_ADDRESS, b, 22);
+}
+
+// The same race: the kind, the place, the class and the version asked (the two numbers after the first
+// are left out: their meaning is not known). The last number's second byte is how many cabinets the
+// asker has seen in the shop: one that has just come back is not counted by all yet
+static int matching_same(const MatchingSeat *a, const MatchingSeat *b)
+{
+    return a->entry[0] == b->entry[0] && !memcmp(a->entry + 3, b->entry + 3, 4 * sizeof a->entry[0]) &&
+           (a->entry[7] & ~0xFF00u) == (b->entry[7] & ~0xFF00u);
+}
+
+// Those waiting for the same race as this one, itself included
+static int matching_group(int seat, int *group)
+{
+    int n = 0;
+    for (int i = 0; i < MATCHING_SEATS; i++)
+        if (g_seats[i].waiting && matching_same(&g_seats[seat], &g_seats[i]))
+            group[n++] = i;
+    return n;
+}
+
+// The wait's end and the first arrival, the same for a whole group
+static ULONGLONG g_seatEnd[MATCHING_SEATS], g_seatFirst[MATCHING_SEATS];
+
+// Each cabinet of the group has given its address for each other. A game loading its matching screen
+// answers 0x0b seconds later only: a race started before has no opponents
+static int matching_ready(const int *group, int n)
+{
+    for (int i = 0; i < n; i++)
+        for (int j = 0; j < n; j++)
+            if (i != j && !g_seats[group[i]].known[group[j]])
+                return 0;
+    return 1;
+}
+
+static int matching_left(int seat)
+{
+    ULONGLONG now = GetTickCount64();
+    return g_seatEnd[seat] > now ? (int)((g_seatEnd[seat] - now + 999) / 1000) : 0;
+}
+
+// Out of its group (left, or gone): the others are told, unless their race has begun
+static void matching_leave(int seat)
+{
+    if (!g_seats[seat].waiting)
+        return;
+    int group[MATCHING_SEATS], n = matching_group(seat, group);
+    unsigned int id = seat + 1;
+    g_seats[seat].waiting = 0;
+    for (int i = 0; i < n; i++)
+        if (group[i] != seat)
+        {
+            matching_say(group[i], MATCHING_TYPE_LEFT, &id, 4);
+            g_seats[group[i]].known[seat] = 0;
+        }
+    wl_log("allnet: matching: cabinet %d left, %d still waiting", seat + 1, n - 1);
+}
+
+static void matching_join(int seat)
+{
+    MatchingSeat *me = &g_seats[seat];
+    memset(me->known, 0, sizeof me->known);
+    me->waiting = 1;
+    int group[MATCHING_SEATS], n = matching_group(seat, group);
+    ULONGLONG now = GetTickCount64(), end = now + MATCHING_WAIT * 1000, first = now;
+    for (int i = 0; i < n; i++)
+        if (group[i] != seat)
+        {
+            end = g_seatEnd[group[i]];
+            first = g_seatFirst[group[i]];
+            g_seats[group[i]].known[seat] = 0; // this cabinet's port may have changed since
+        }
+    if (end < now + MATCHING_LAST * 1000)
+        end = now + MATCHING_LAST * 1000;
+    int cabinets = 0; // LINK = AUTO: those found so far, not its maximum
+    for (int k = 1; k <= wl_link_count(); k++)
+        cabinets += wl_link_ip(k) != 0;
+    if (n == 1 && cabinets < 2) // no other cabinet: no wait
+        end = now;
+    else if (n >= cabinets && end > now + MATCHING_LAST * 1000) // everyone is there
+        end = now + MATCHING_LAST * 1000;
+    for (int i = 0; i < n; i++)
+    {
+        g_seatEnd[group[i]] = end;
+        g_seatFirst[group[i]] = first;
+    }
+    for (int i = 0; i < n; i++)
+        if (group[i] != seat)
+        {
+            struct
+            {
+                unsigned int id;
+                unsigned char left, sameNetwork;
+            } b = {(unsigned int)group[i] + 1, (unsigned char)matching_left(seat), 1};
+            matching_say(seat, MATCHING_TYPE_ENTRY, &b, 6);
+            b.id = seat + 1;
+            matching_say(group[i], MATCHING_TYPE_ENTRY, &b, 6);
+        }
+    const unsigned int *e = me->entry;
+    wl_log("allnet: matching: cabinet %d waits for a race (%u %u %u %u %08x %u %08x %u), %d there, %d s left", seat + 1, e[0], e[1], e[2], e[3], e[4],
+           e[5], e[6], e[7], n, matching_left(seat));
+}
+
+// Each second: the time left, the addresses said again, and at the end the race
+static DWORD WINAPI matching_clock(void *unused)
+{
+    for (;;)
+    {
+        Sleep(1000);
+        AcquireSRWLockExclusive(&g_seatsLock);
+        for (int s = 0; s < MATCHING_SEATS; s++)
+        {
+            int group[MATCHING_SEATS], n;
+            if (!g_seats[s].waiting || (n = matching_group(s, group)) < 1 || group[0] != s) // once for a group
+                continue;
+            int left = matching_left(s);
+            if (!left && n > 1 && !matching_ready(group, n) && GetTickCount64() < g_seatFirst[s] + MATCHING_MOST * 1000)
+                left = 1;
+            struct
+            {
+                unsigned int number;
+                unsigned char left;
+            } t = {g_matchingNumber + 1, (unsigned char)(left ? left : 1)};
+            for (int i = 0; i < n; i++)
+            {
+                for (int j = 0; j < n; j++)
+                    if (i != j && g_seats[group[j]].known[group[i]])
+                        matching_say_address(group[i], group[j]);
+                if (left)
+                    matching_say(group[i], MATCHING_TYPE_TIME, &t, 5);
+            }
+            if (left)
+                continue;
+            // Complete: u64 match, 10 numbers (the main cabinet first), how many
+            unsigned char b[49] = {};
+            unsigned int number = ++g_matchingNumber;
+            memcpy(b, &number, 4);
+            char who[MATCHING_SEATS * 3 + 1] = "";
+            for (int i = 0; i < n; i++)
+            {
+                unsigned int id = group[i] + 1;
+                memcpy(b + 8 + 4 * i, &id, 4);
+                snprintf(who + strlen(who), sizeof who - strlen(who), " %u", id);
+            }
+            b[48] = (unsigned char)n;
+            wl_log("allnet: matching: race %u, cabinets%s", number, who);
+            for (int i = 0; i < n; i++)
+                matching_say(group[i], MATCHING_TYPE_COMPLETE, b, 49);
+            for (int i = 0; i < n; i++)
+                g_seats[group[i]].waiting = 0;
+        }
+        ReleaseSRWLockExclusive(&g_seatsLock);
+    }
+}
+
+// A message of cabinet seat + 1 (linked)
+static void matching_linked(int seat, SOCKET c, const unsigned char *pkt, int n)
+{
+    matching_log_pkt("recv", pkt, n);
+    unsigned int id = seat + 1;
+    if (pkt[0] == MATCHING_TYPE_TEST) // a connection of its own: it must not take the seat of the one that waits
+        return;
+    AcquireSRWLockExclusive(&g_seatsLock);
+    if (pkt[0] == MATCHING_TYPE_CONNECT || g_seats[seat].socket != c)
+    {
+        matching_leave(seat);
+        g_seats[seat].socket = c;
+    }
+    switch (pkt[0])
+    {
+    case MATCHING_TYPE_CONNECT:
+        matching_say(seat, MATCHING_TYPE_USERID, &id, 4);
+        break;
+    case MATCHING_TYPE_MATCHING:
+        matching_leave(seat);
+        for (int i = 0; i < 8; i++)
+            g_seats[seat].entry[i] = matching_u32(pkt + 5 + 4 * i);
+        matching_join(seat);
+        break;
+    case MATCHING_TYPE_LOCAL:
+    {
+        unsigned int to = matching_u32(pkt + 5) - 1;
+        if (to >= MATCHING_SEATS || (int)to == seat)
+            break;
+        unsigned char *a = g_seats[seat].address[to];
+        memcpy(a, pkt + 9, 16);
+        a[15] = 0;
+        a[16] = pkt[25] ^ MATCHING_XOR;
+        a[17] = pkt[26] ^ MATCHING_XOR;
+        if (!g_seats[seat].known[to])
+            wl_log("allnet: matching: cabinet %d is at %s:%u for cabinet %u", seat + 1, a, a[16] | a[17] << 8, to + 1);
+        g_seats[seat].known[to] = 1;
+        if (g_seats[seat].waiting)
+        {
+            int group[MATCHING_SEATS], n = matching_group(seat, group);
+            ULONGLONG cards = GetTickCount64() + MATCHING_CARDS * 1000;
+            for (int i = 0; i < n; i++)
+                if (g_seatEnd[group[i]] < cards)
+                    g_seatEnd[group[i]] = cards;
+        }
+        if (g_seats[seat].waiting && g_seats[to].waiting)
+            matching_say_address(to, seat);
+        break;
+    }
+    case MATCHING_TYPE_CANCEL:
+        matching_leave(seat);
+        matching_say(seat, MATCHING_TYPE_CANCELED, &id, 4);
+        break;
+    }
+    ReleaseSRWLockExclusive(&g_seatsLock);
+}
+
+// Its connection ended: out of its group
+static void matching_gone(int seat, SOCKET c)
+{
+    AcquireSRWLockExclusive(&g_seatsLock);
+    if (g_seats[seat].socket == c)
+    {
+        matching_leave(seat);
+        g_seats[seat].socket = INVALID_SOCKET;
+    }
+    ReleaseSRWLockExclusive(&g_seatsLock);
+}
+
+// The cabinet a connection comes from, 0..; -1: alone (the own server of a cabinet that is not the
+// main one too: nobody else can join it, no wait), or not one of LINK's
+static int matching_seat(SOCKET c)
+{
+    sockaddr_in from = {};
+    int len = sizeof from;
+    if (!wl_link_count() || wl_link_cabinet() != 1 || getpeername(c, (sockaddr *)&from, &len))
+        return -1;
+    int k = wl_link_pc_of(from.sin_addr.s_addr);
+    if (!k && (from.sin_addr.s_addr & 0xFF) == 127)
+        k = wl_link_cabinet();
+    return k >= 1 && k <= MATCHING_SEATS ? k - 1 : -1;
+}
+
 static DWORD WINAPI matching_connection(void *arg)
 {
     SOCKET c = (SOCKET)arg;
     wl_busy_enter();
+    int seat = matching_seat(c);
     BOOL nodelay = 1;
     setsockopt(c, IPPROTO_TCP, TCP_NODELAY, (const char *)&nodelay, sizeof nodelay);
     unsigned char buf[4096];
@@ -1971,12 +2309,17 @@ static DWORD WINAPI matching_connection(void *arg)
             }
             if (have < need)
                 break;
-            matching_handle(c, buf, need);
+            if (seat >= 0)
+                matching_linked(seat, c, buf, need);
+            else
+                matching_handle(c, buf, need);
             have -= need;
             if (have)
                 memmove(buf, buf + need, have);
         }
     }
+    if (seat >= 0)
+        matching_gone(seat, c);
     shutdown(c, SD_SEND);
     closesocket(c);
     wl_busy_leave();
@@ -1992,24 +2335,38 @@ static DWORD WINAPI matching_server(void *unused)
     sockaddr_in a = {};
     a.sin_family = AF_INET;
     a.sin_port = htons(MATCHING_PORT);
-    a.sin_addr.s_addr = wl_link_local();
+    int linked = wl_link_cabinet() == 1 ? wl_link_count() : 0; // the other cabinets' own: for a race alone
+    a.sin_addr.s_addr = linked && !wl_link_one_pc() ? htonl(INADDR_ANY) : wl_link_local();
     BOOL reuse = 1;
     if (s != INVALID_SOCKET)
         setsockopt(s, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse, sizeof reuse);
     if (s == INVALID_SOCKET || bind(s, (const sockaddr *)&a, sizeof a) || listen(s, 16))
     {
-        wl_log("allnet: matching could not listen on 127.0.0.1:%d (error %d)", MATCHING_PORT, WSAGetLastError());
+        wl_log("allnet: matching could not listen on port %d (error %d)", MATCHING_PORT, WSAGetLastError());
         if (s != INVALID_SOCKET)
             closesocket(s);
         wl_busy_leave();
         return 0;
     }
-    wl_log("allnet: matching on 127.0.0.1:%d (CONNECT/MATCHING)", MATCHING_PORT);
+    if (linked)
+    {
+        for (int i = 0; i < MATCHING_SEATS; i++)
+            g_seats[i].socket = INVALID_SOCKET;
+        HANDLE t = CreateThread(NULL, 0, matching_clock, NULL, 0, NULL);
+        if (t)
+            CloseHandle(t);
+        wl_log("allnet: matching on port %d for the %d cabinets of LINK", MATCHING_PORT, linked);
+    }
+    else
+        wl_log("allnet: matching on this PC's port %d (CONNECT/MATCHING)", MATCHING_PORT);
     for (;;)
     {
         SOCKET c = accept(s, NULL, NULL);
         if (c == INVALID_SOCKET)
-            break;
+        {
+            Sleep(100); // a caller gone before being taken: the others still need the server
+            continue;
+        }
         HANDLE t = CreateThread(NULL, 0, matching_connection, (void *)c, 0, NULL);
         if (t)
             CloseHandle(t);
@@ -2060,12 +2417,109 @@ void wl_allnet_game(void)
         wl_log("allnet: the game's BCryptGenerateSymmetricKey not in its import table: no title key");
     int con = wl_patch_iat(exe, "WS2_32.dll", (const char *)(ULONG_PTR)4, (void *)allnet_connect, (void **)&oconnect) || // by its number
               wl_patch_iat(exe, "WS2_32.dll", "connect", (void *)allnet_connect, (void **)&oconnect);
+    g_connectTaken = con;
     int wsaCon = wl_patch_iat(exe, "WS2_32.dll", "WSAConnect", (void *)allnet_WSAConnect, (void **)&oWSAConnect);
     // TITLE_SERVER/TITLE_HOST/TITLE_PORT are read on the first connection (title_from_options)
     wl_log("allnet: the game's connections to the title server to 127.0.0.1:%d: connect %d, WSAConnect %d", TITLE_PORT, con, wsaCon);
     HANDLE t = CreateThread(NULL, 0, server_thread, NULL, 0, NULL);
     if (t)
         CloseHandle(t);
+}
+
+// The main cabinet's game runs: its matching server takes connections from its very start. A PC
+// switched off answers nothing, and the game's own thread waits here: not longer than this
+#define MAIN_ANSWER 1500 // ms
+
+static int matching_main_here(void)
+{
+    sockaddr_in a = {};
+    a.sin_family = AF_INET;
+    a.sin_port = htons(MATCHING_PORT);
+    a.sin_addr.s_addr = wl_link_ip(1);
+    if (!a.sin_addr.s_addr)
+        return 0;
+    wl_busy_enter();
+    int here = 0;
+    SOCKET s = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+    if (s != INVALID_SOCKET)
+    {
+        u_long on = 1;
+        ioctlsocket(s, FIONBIO, &on);
+        if (!connect(s, (const sockaddr *)&a, sizeof a))
+            here = 1;
+        else if (WSAGetLastError() == WSAEWOULDBLOCK)
+        {
+            fd_set done;
+            FD_ZERO(&done);
+            FD_SET(s, &done);
+            timeval wait = {MAIN_ANSWER / 1000, MAIN_ANSWER % 1000 * 1000};
+            here = select(0, NULL, &done, NULL, &wait) == 1;
+        }
+        closesocket(s);
+    }
+    wl_busy_leave();
+    return here;
+}
+
+// The game of a secondary cabinet waits without end, at its start, for the main one to announce
+// itself (UMainDetector): with cabinet 1 switched off, the others could not be played. The
+// announcement is then given here, with the main cabinet's own address: started later, it says
+// the same and takes its place, where a second main cabinet would be an error (4103)
+#define DETECTOR_PORT 40257
+#define DETECTOR_MAIN 0xC0A8AC0Bu // 192.168.172.11, cabinet 1 of the game's network (alls.cpp)
+#define DETECTOR_FIRST 45         // seconds: the game listens by then, and a main cabinet started a little later runs
+#define DETECTOR_AGAIN 30         // the game's own pace; its test mode makes it wait again
+
+static DWORD WINAPI main_announcer(void *unused)
+{
+    #pragma pack(push, 1)
+    struct
+    {
+        unsigned int head, address;
+        unsigned char isMain, cabinets;
+        unsigned short matching; // 10000: no number set in the test menu
+        unsigned int tail;
+    } p = {0xBEAD0257u, DETECTOR_MAIN, 1, 1, 10000, 0x0257FACEu};
+    #pragma pack(pop)
+    wl_busy_enter();
+    WSADATA wsa;
+    WSAStartup(MAKEWORD(2, 2), &wsa);
+    SOCKET s = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    sockaddr_in game = {};
+    game.sin_family = AF_INET;
+    game.sin_port = htons(DETECTOR_PORT);
+    game.sin_addr.s_addr = wl_link_local();
+    int told = 0;
+    for (Sleep(DETECTOR_FIRST * 1000); s != INVALID_SOCKET; Sleep(DETECTOR_AGAIN * 1000))
+    {
+        if (matching_main_here())
+        {
+            told = 0;
+            continue;
+        }
+        sendto(s, (const char *)&p, sizeof p, 0, (const sockaddr *)&game, sizeof game);
+        if (!told)
+            wl_log("allnet: the main cabinet does not answer on TCP port 55000: announced to the game in its place, to play alone");
+        told = 1;
+    }
+    wl_busy_leave();
+    return 0;
+}
+
+// SWDC's matching server, once LINK is known (alls.cpp's settings): the main cabinet's for all of
+// LINK. The other cabinets have one for themselves, for when the main one is absent
+void wl_allnet_matching(void)
+{
+    static volatile LONG once;
+    if (InterlockedExchange(&once, 1))
+        return;
+    if (wl_link_count() && wl_link_cabinet() != 1)
+    {
+        wl_log("allnet: matching on the main cabinet's PC, or here without it");
+        HANDLE announcer = CreateThread(NULL, 0, main_announcer, NULL, 0, NULL);
+        if (announcer)
+            CloseHandle(announcer);
+    }
     HANDLE match = CreateThread(NULL, 0, matching_server, NULL, 0, NULL);
     if (match)
         CloseHandle(match);
@@ -2123,6 +2577,7 @@ void wl_allnet_start(unsigned gateway)
     int gai = wl_patch_iat(exe, "WS2_32.dll", "getaddrinfo", (void *)allnet_getaddrinfo, (void **)&ogetaddrinfo);
     int con = wl_patch_iat(exe, "WS2_32.dll", (const char *)(ULONG_PTR)4, (void *)allnet_connect, (void **)&oconnect) || // by its number
               wl_patch_iat(exe, "WS2_32.dll", "connect", (void *)allnet_connect, (void **)&oconnect);
+    g_connectTaken = con;
     int wsaCon = wl_patch_iat(exe, "WS2_32.dll", "WSAConnect", (void *)allnet_WSAConnect, (void **)&oWSAConnect);
     if (id_game())
     {

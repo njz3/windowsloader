@@ -393,7 +393,7 @@ static int game_lists9(const void *caller)
 // modes (+0x2ec4: "Invalid Game Resolution"); Need for Speed Underground for its sizes (640x480 to
 // 1280x1024), and runs past its table when the list has none of them (a screen that lists only its own
 // size)
-static int d3d9_ours(IDirect3D9 *d3d, UINT adapter, D3DFORMAT format, UINT *n, WlMode9 ours[WL_MODES9])
+static int d3d9_ours_real(IDirect3D9 *d3d, UINT adapter, D3DFORMAT format, UINT *n, WlMode9 ours[WL_MODES9])
 {
     *n = oGetAdapterModeCount(d3d, adapter, format);
     if (!*n)
@@ -425,6 +425,17 @@ static int d3d9_ours(IDirect3D9 *d3d, UINT adapter, D3DFORMAT format, UINT *n, W
             if (!there)
                 ours[count].width = (UINT)w[s], ours[count].height = (UINT)h[s], ours[count++].rate = want[k];
         }
+    return count;
+}
+
+// Windows' compatibility shim (apphelp.dll, there on some runs only), between the game and Direct3D 9,
+// asks for the modes again inside our own questions, and counts as the game: each answer would ask them
+// anew until the stack is full, and the game closes. Busy: ours answered plainly
+static int d3d9_ours(IDirect3D9 *d3d, UINT adapter, D3DFORMAT format, UINT *n, WlMode9 ours[WL_MODES9])
+{
+    wl_busy_enter();
+    int count = d3d9_ours_real(d3d, adapter, format, n, ours);
+    wl_busy_leave();
     return count;
 }
 

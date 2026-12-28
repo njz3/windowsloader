@@ -2363,8 +2363,8 @@ static unsigned idac_crc32(const unsigned char *p, size_t n)
 // platform/system.c writes them (public domain): the credit block (CRC-32 of its 508 bytes after
 // it, then 6 bytes, free play at +10) at 0 and 0x3000, the DIP switches' block (+8 the switches) at
 // 0x2800 and 0x5800. THE ARCADE's switches: 1 the shop's delivery server (on), 2 the cabinet's type
-// (on: SWDC's), 3 a single seat (on), 4 and 5 the seat's number. amdaemon makes the file at its first
-// start: written from the next one
+// (on: SWDC's), 3 a single seat (on), 4 and 5 the seat's number. A copy never started has no such file:
+// idac_new_sysfile makes it
 #define SYSFILE_BLOCK 512
 static const wchar_t *idac_amfs(void);
 
@@ -2402,6 +2402,44 @@ static HANDLE open_sysfile(const wchar_t *path, const char *who, int *unwritable
     return f;
 }
 
+// A copy's first start, no sysfile.dat yet: made with the blocks amdaemon 3.21's own first one has (the
+// credits' settings, the clock's, the DIP switches'): left to amdaemon, it would come too late for this
+// start, and every linked cabinet would be seat 1
+static void idac_new_sysfile(const wchar_t *path)
+{
+    static const unsigned char credit[] = {0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 3, 4, 5, 6, 0, 0x64}; // from +8
+    static const unsigned char clock[] = {1, 0, 0, 0, 10, 0, 0, 1, 0xFF, 0xFF, 0xFF};
+    static const struct
+    {
+        int at;
+        const unsigned char *bytes;
+        size_t n;
+    } blocks[] = {{0, credit, sizeof credit}, {0x200, clock, sizeof clock}, {0x2800, NULL, 0}};
+    static unsigned char data[0x6000];
+    for (size_t i = 0; i < sizeof blocks / sizeof *blocks; i++)
+    {
+        unsigned char *b = data + blocks[i].at;
+        if (blocks[i].n)
+            memcpy(b + 8, blocks[i].bytes, blocks[i].n);
+        unsigned c = idac_crc32(b + 4, SYSFILE_BLOCK - 4);
+        memcpy(b, &c, 4);
+        memcpy(b + 0x3000, b, SYSFILE_BLOCK);
+    }
+    wchar_t buf[MAX_PATH * 2];
+    const wchar_t *at = wl_files_write_path(path, buf, MAX_PATH * 2);
+    wl_busy_enter();
+    HANDLE f = CreateFileW(at, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD w = 0;
+    BOOL ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, sizeof data, &w, NULL) && w == sizeof data;
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    if (!ok && f != INVALID_HANDLE_VALUE)
+        DeleteFileW(at); // cut short: amdaemon makes its own
+    wl_busy_leave();
+    if (ok)
+        wl_log("idac: AMFS sysfile.dat made (this copy's first start)");
+}
+
 static void idac_sysfile(void)
 {
     wchar_t path[MAX_PATH];
@@ -2411,8 +2449,14 @@ static void idac_sysfile(void)
     if (f == INVALID_HANDLE_VALUE)
     {
         if (!unwritable)
-            wl_log("idac: no AMFS sysfile.dat yet (amdaemon makes it at its first start): the DIP switches and free play from the next one");
-        return;
+            idac_new_sysfile(path);
+        f = unwritable ? INVALID_HANDLE_VALUE : open_sysfile(path, "idac", &unwritable);
+        if (f == INVALID_HANDLE_VALUE)
+        {
+            if (!unwritable)
+                wl_log("idac: no AMFS sysfile.dat and it cannot be made: the DIP switches and free play from amdaemon's next start");
+            return;
+        }
     }
     static unsigned char data[0x6000];
     DWORD n = 0;
@@ -2511,14 +2555,49 @@ static void nu_free_play(void)
     wl_log("idz: EEPROM credit record: free play %s", freePlay ? "on" : "off");
 }
 
+// Initial D Zero's shop battle seat (its test menu's GAME ASSIGNMENTS, SEAT NUMBER), in its own settings
+// record at 0x1000 of the EEPROM (0x80 bytes, a CRC-32 of the others first, "FDDV" and the game id
+// next, a copy at 0x1600): +0x33 the seat, 0 SINGLE, 1 A1 (LEFT), 2 A2 (RIGHT), 3 B1 (LEFT), 4 B2 (RIGHT),
+// as the test menu writes them. Linked, the seat is the cabinet's number, given or found from the PC's
+// address: cabinets 1 and 2 pair A, 3 and 4 pair B; there is no seat for the others, left as they are.
+// Without LINK the cabinet is cut off from the shop's network, no twin seat can be reached: SINGLE
+// again. A blank record (the game's first start) is left to the game
+#define IDZ_SETTINGS 0x1000
+#define IDZ_SETTINGS_SIZE 0x80
+#define IDZ_SETTINGS_SEAT 0x33
+static void idz_seat(void)
+{
+    if (strcmp(g_game->name, "idz"))
+        return;
+    unsigned char r[IDZ_SETTINGS_SIZE];
+    DWORD n = 0;
+    if (!nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS, 0) || n != sizeof r || !*(const unsigned *)r ||
+        *(const unsigned *)r != idac_crc32(r + 4, sizeof r - 4) || memcmp(r + 4, "FDDV", 4))
+    {
+        wl_log("idz: no settings record in wl_eeprom.bin yet (the game writes it): SEAT NUMBER from the next start");
+        return;
+    }
+    int k = wl_link_number();
+    if (k > 4 || r[IDZ_SETTINGS_SEAT] == k)
+        return;
+    static const char *const names[] = {"SINGLE", "A1 (LEFT)", "A2 (RIGHT)", "B1 (LEFT)", "B2 (RIGHT)"};
+    r[IDZ_SETTINGS_SEAT] = (unsigned char)k;
+    unsigned c = idac_crc32(r + 4, sizeof r - 4);
+    memcpy(r, &c, 4);
+    nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS, 1);
+    nv_io(&g_eepromNv, r, sizeof r, &n, IDZ_SETTINGS + 0x600, 1);
+    wl_log("idz: EEPROM settings record: SEAT NUMBER %s (%s)", names[k], k ? "cabinet of LINK" : "no LINK, a cabinet alone");
+}
+
 static void nu_daemon_link(void);
 
-// amdaemon's: its network card when linked (nu_daemon_link), its settings, the EEPROM's free play
+// amdaemon's: its network card when linked, its settings, the EEPROM's free play and seat
 static void nu_daemon_settings(void)
 {
     nu_daemon_link();
     amdaemon_settings();
     nu_free_play();
+    idz_seat();
 }
 
 static void idac_cabinet_option(void)
@@ -3036,8 +3115,9 @@ static int alls_link(unsigned char macLast, const char *who)
     const char *word = list + strspn(list, " \t");
     if (g_game->nu && !_strnicmp(word, "AUTO", 4))
     {
-        // Its server box runs on one PC, cabinet 1's: each PC must know its number before the game
-        wl_log("%s: LINK = AUTO is not for Initial D Zero (its server box is cabinet 1's): write the PCs' addresses; alone", who);
+        // Its server box runs on one PC, cabinet 1's: each PC must know its number before the game, from
+        // the launcher's search
+        wl_log("%s: LINK = AUTO without the launcher's search: the cabinet stays alone", who);
         return 0;
     }
     if (!wl_link_settings(GetModuleHandleW(NULL)))
@@ -3426,6 +3506,31 @@ static int g_swdcDaemon;
 // (segatools' netenv defaults); a MAC address of SEGA's (00:D0:F1)
 static const unsigned char g_swdcMac[6] = {0x00, 0xD0, 0xF1, 0x01, 0x02, 0x04};
 
+// Linked, the cabinet's address as the game knows it: amdaemon's (its network property, read by the
+// game's code at +0x29bdbc0), 192.168.172.11 on every PC, amdaemon not knowing the cabinet's number
+// (LINK = AUTO: chosen by the game's process). Its own, 192.168.172.(10 + k), in its place: the one the
+// game gives the others in a match (fmp2p's 0x18, allnet.cpp), where they send it their player's card
+#define SWDC_ADDRESS 0x29BDBC0
+static ULONG *(*oswdc_address)(void *property, ULONG *out);
+static ULONG *swdc_address(void *property, ULONG *out)
+{
+    ULONG *r = oswdc_address(property, out);
+    if (r && *r == htonl(0xC0A8AC0B) && wl_link_count())
+        *r = htonl(0xC0A8AC00u | (unsigned)(10 + wl_link_cabinet()));
+    return r;
+}
+
+static void swdc_own_address(void)
+{
+    static const unsigned char code[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0x09, 0x48, 0x8B, 0xDA, 0x48, 0x85, 0xC9};
+    unsigned char *at = (unsigned char *)GetModuleHandleW(NULL) + SWDC_ADDRESS;
+    MEMORY_BASIC_INFORMATION m;
+    if (!VirtualQuery(at, &m, sizeof m) || m.State != MEM_COMMIT || memcmp(at, code, sizeof code))
+        wl_log("alls: swdc: another version of the game: its address stays 192.168.172.11, no race with the other cabinets");
+    else
+        wl_hook_code(at, (void *)swdc_address, (void **)&oswdc_address, "swdc: the cabinet's own address, linked");
+}
+
 // Once the settings (and the write folder) are known: amdaemon's own, then the drives' folders and
 // the main cabinet's empty LanServer.dat (the only cabinet here: the game knows it by that file)
 static void swdc_settings(void)
@@ -3442,7 +3547,11 @@ static void swdc_settings(void)
         macK[5] = (unsigned char)(g_swdcMac[5] + k - 1);
         wl_netenv_fake(0xC0A8AC00u | (unsigned)(10 + k), 0xC0A8AC01, macK);
         wl_log("alls: link cabinet %d of %d (192.168.172.%d)%s", k, wl_link_count(), 10 + k, k == 1 ? ", the main one" : "");
+        if (k > 1)
+            swdc_own_address();
     }
+    if (!g_swdcDaemon)
+        wl_allnet_matching();
     if (g_swdcDaemon)
     {
         amdaemon_settings();
@@ -3468,9 +3577,13 @@ static void swdc_settings(void)
             *slash = 0;
             make_folders(parent);
         }
-        // Linked ([Game.swdc] LINK), cabinet 1 is the main one: the others have no LanServer.dat
+        // Linked ([Game.swdc] LINK), cabinet 1 is the main one: the others have no LanServer.dat, not
+        // even the one the copy of the game has (two main cabinets: Error 4103)
         if (wl_link_count() && wl_link_cabinet() != 1)
+        {
             DeleteFileW(at);
+            wl_files_gone(lanServer);
+        }
         else
         {
             HANDLE f = CreateFileW(at, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);

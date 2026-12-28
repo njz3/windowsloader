@@ -130,7 +130,8 @@ More in [README.md](README.md), "Build".
 - D1GP Arcade, Valve Limit R, Wasteland Racers: the link without DirectPlay's NAT helper.
 - D1GP, Valve Limit R and Wasteland Racers: a cabinet quitting a linked race. DirectPlay's session is closed at the
   end only if their objects are peers, as in Wacky Races and Chase H.Q. 2 (checked), which is not known.
-- Mario Kart DX 1.18 and Initial D 6 to 8: a linked race played to its end.
+- Initial D 6 to 8: a linked race played to its end.
+- Initial D's `LINK = AUTO`, looked for by the launcher: four PCs, the firewall.
 - Initial D and SWDC without a server: a whole race.
 - The picker, the Tab menu and the games at 320x240.
 - AMD graphics cards.
@@ -149,7 +150,6 @@ More in [README.md](README.md), "Build".
   program feeding vJoy. windowsloader's opening of vJoy never came back; the game itself opens no controller. DirectInput
   waits for itself when a controller reports while it is opened: reproduced with a test program, never since the
   correction (src/hook/dinputhook.cpp). To check on real starts.
-- Initial D 6: a setting given by `--set` is lost when the game starts its test mode's program again.
 - After Initial D Zero (1.31 and 2.30), the next game may have no wheel and no buttons (Windows 10 17763, vJoy, seen again
   and again): DirectInput refuses vJoy (`Acquire` 0x80070005) to it and to any 32-bit program tried, with nothing of
   Initial D Zero left open, until a 64-bit program takes it in exclusive mode and gives it back. No other program holds
@@ -280,7 +280,7 @@ To decide:
 - **Initial D 6, 7, 8**
   - Bug: 7: CLEAN STOCKER and CLEAN ROLLER never end; View Change leaves them. It once went to the test menu by
     itself after that.
-  - Not checked: an in-store battle to its end; `FREE_PLAY` in 7; the display modes and the Tab menu in 7 and 8.
+  - Not checked: an in-store battle to its end, pair B (cabinets 3 and 4); `FREE_PLAY` in 7; the display modes and the Tab menu in 7 and 8.
   - Not done: battles between pairs and tag battles need a fuller server box than ArcServer's.
   - 8's size and 21:9, not checked: 4:3 sizes, 64:27 from a 16:9 size, co-op and in-store battles, the Tab menu's
     size change while it runs (taken at the next start only).
@@ -298,7 +298,8 @@ To decide:
   - Bug: 1.31 with a server shows "ERROR 8008" (the ALL.Net router), then goes on. Not without a server.
   - Test validates a line of GAME TEST MODE with a short press (250 ms seen), in both versions.
   - Bug: 1.31: "ERROR 8304" may show once when an earlier save is there; the game starts again by itself.
-  - Not checked: 1.31's in-store battle.
+  - Bug: 1.31's in-store battle does not link, "ERROR 8304" (2.30's does): its own address is corrected for 2.30 only.
+  - Not checked: pair B (cabinets 3 and 4).
 - **Initial D THE ARCADE**
   - Not checked: on a cabinet, and linked.
   - Wide screen (idacdisplay.cpp): checked on 3.21.00 as a guest in story race 1, borderless and in a window. Not
@@ -319,7 +320,8 @@ To decide:
 - **Sega World Drivers Championship**
   - Not done: the OUTPUT TEST's RIGHT CENTER, RIGHT DOWN, SEAT LEFT and SEAT RIGHT LEDs, which light none of the
     nine LEDs sent (the log says which LED past them is lit).
-  - Not done: the matching server, so no network race; the LEDs' blinking and fading.
+  - Not checked: a linked race with more than two cabinets.
+  - Not done: an online race (the matching server is for the cabinets of `LINK`); the LEDs' blinking and fading.
   - Limit: the wheel's buttons do nothing with `CABINET = MINI`.
 - **Storm Racer G**
   - Not checked: the service menu's titles: Motion Testing opens the steering's page (its calibration pushes the wheel

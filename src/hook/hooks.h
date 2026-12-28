@@ -245,6 +245,7 @@ void wl_registry_add_key(const char *path, const WlRegValue *values, int count);
 int wl_registry_set_value(const char *path, const char *name, DWORD type, const void *data, DWORD size);
 
 // Per-module hook tables
+void wl_files_gone(const wchar_t *path); // with a write folder: this file of the game's folder, left there, missing to the game
 void wl_files_hooks(void);
 void wl_devices_hooks(void);
 void wl_system_hooks(void);

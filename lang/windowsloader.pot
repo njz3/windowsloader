@@ -564,7 +564,7 @@ msgstr ""
 msgid "Image fixe"
 msgstr ""
 
-#: src/common/gameoptions.cpp:46 src/hook/games/namco.cpp:4137 src/hook/games/namco.cpp:4162 src/hook/games/namco.cpp:4173
+#: src/common/gameoptions.cpp:46 src/hook/games/namco.cpp:4141 src/hook/games/namco.cpp:4166 src/hook/games/namco.cpp:4177
 msgid "Lecteur de cartes"
 msgstr ""
 
@@ -770,11 +770,11 @@ msgid "Les 20 chiffres de ta carte virtuelle. Insert (ou P1_Card) la pose sur le
 msgstr ""
 
 #: src/common/gameoptions.cpp:195
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même ligne sur chacun : 192.168.1.21,192.168.1.22. Vide : la borne reste seule. Pas AUTO pour ce jeu. Pris au prochain lancement."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
 msgstr ""
 
 #: src/common/gameoptions.cpp:198
-msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Le SEAT NUMBER du menu de test du jeu doit être le même. Pris au prochain lancement."
+msgid "Sa place dans LINK, et son siège (1 à 4) ; 0 : trouvée par l'adresse du PC dans LINK. Avec AUTO : la place souhaitée. Pris au prochain lancement."
 msgstr ""
 
 #: src/common/gameoptions.cpp:205
@@ -977,7 +977,7 @@ msgid "Seulement si ta version ne passe pas sans patchs : le fichier de patchs d
 msgstr ""
 
 #: src/common/gameoptions.cpp:306
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes se trouvent seules sur le réseau. Vide : la borne reste seule. Pris au prochain lancement."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
 msgstr ""
 
 #: src/common/gameoptions.cpp:309
@@ -1143,11 +1143,11 @@ msgid "Les 20 chiffres de ta carte. Insert pose ta carte Initial D dans le lecte
 msgstr ""
 
 #: src/common/gameoptions.cpp:530
-msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes se trouvent seules. Vide : la borne reste seule. Pris au prochain lancement."
+msgid "Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : 192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."
 msgstr ""
 
 #: src/common/gameoptions.cpp:535
-msgid "Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Les bornes 1 et 2 sont réglées seules en paire A, sièges 1 et 2 (sur une sauvegarde neuve, au deuxième lancement). Pris au prochain lancement."
+msgid "Sa place dans LINK, et son siège (1 à 4, sur une sauvegarde neuve au deuxième lancement) : bornes 1 et 2 en paire A, 3 et 4 en paire B. 0 : trouvée par l'adresse du PC dans LINK. Avec AUTO : la place souhaitée. Pris au prochain lancement."
 msgstr ""
 
 #: src/common/gameoptions.cpp:555
@@ -2256,35 +2256,35 @@ msgstr ""
 msgid "Tableau de bord (mode Cabinet) : lampe %d de la barre (allumée de gauche à droite avec le régime, semble-t-il)"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3233 src/hook/games/alls.cpp:3357 src/hook/games/alls.cpp:3555
+#: src/hook/games/alls.cpp:3312 src/hook/games/alls.cpp:3436 src/hook/games/alls.cpp:3667
 msgid "Lecteur de cartes Aime"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3243
+#: src/hook/games/alls.cpp:3322
 msgid "Carte moteur du volant (838-15069)"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3246 src/hook/games/alls.cpp:3388 src/hook/games/alls.cpp:3564
+#: src/hook/games/alls.cpp:3325 src/hook/games/alls.cpp:3467 src/hook/games/alls.cpp:3676
 msgid "Carte des lampes (837-15070)"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3256 src/hook/games/alls.cpp:3576
+#: src/hook/games/alls.cpp:3335 src/hook/games/alls.cpp:3688
 msgid "la carte d'E/S IO4 837-15257, via amdaemon"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3378
+#: src/hook/games/alls.cpp:3457
 msgid "la carte JVS 837-14572, via amdaemon"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3552
+#: src/hook/games/alls.cpp:3664
 msgid "Afficheur du lecteur de paiement (VFD)"
 msgstr ""
 
-#: src/hook/games/alls.cpp:3567
+#: src/hook/games/alls.cpp:3679
 msgid "Tableau de bord (838-15415)"
 msgstr ""
 
-#: src/hook/games/daytona.cpp:373 src/hook/games/ringedge.cpp:1208
+#: src/hook/games/daytona.cpp:373 src/hook/games/ringedge.cpp:1213
 msgid "la borne Model 2 (lampes)"
 msgstr ""
 
@@ -2318,7 +2318,7 @@ msgstr ""
 msgid "intensité (0-15)"
 msgstr ""
 
-#: src/hook/games/namco.cpp:3950 src/hook/games/namco.cpp:4036
+#: src/hook/games/namco.cpp:3954 src/hook/games/namco.cpp:4040
 msgid "Carte du moteur du volant"
 msgstr ""
 

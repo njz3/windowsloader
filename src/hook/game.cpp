@@ -316,12 +316,35 @@ static const char *option_section(int i)
     return g_network[i] ? "Network" : wl_game_option_section();
 }
 
+// LINK or CABINET as the user wrote it, when the launcher gave in its place what LINK = AUTO found
+// (WL_ENV_LINK) and the menu did not change it; NULL otherwise. Saved as found, AUTO would be lost
+static const char *link_as_written(int i, char *buf, size_t size)
+{
+    const int cabinet = !_stricmp(g_options[i].key, "CABINET");
+    if ((!cabinet && _stricmp(g_options[i].key, "LINK")) || strcmp(g_edited[i], g_started[i]))
+        return NULL;
+    wchar_t w[64];
+    const DWORD n = GetEnvironmentVariableW(WL_ENV_LINK, w, 64);
+    if (!n || n >= 64)
+        return NULL;
+    wl_u8(w, buf, size);
+    char *second = strchr(buf, '\n');
+    if (!second)
+        return NULL;
+    *second = 0;
+    return cabinet ? second + 1 : buf;
+}
+
 // The edited values, in the game's section of the file, or [Network]
 int wl_game_options_save(const wchar_t *file)
 {
     int ok = 1;
     for (int i = 0; i < g_optionCount; i++)
-        ok &= wl_settings_write(file, option_section(i), g_options[i].key, g_edited[i]);
+    {
+        char buf[200];
+        const char *written = link_as_written(i, buf, sizeof buf);
+        ok &= wl_settings_write(file, option_section(i), g_options[i].key, written ? written : g_edited[i]);
+    }
     return ok;
 }
 

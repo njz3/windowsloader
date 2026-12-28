@@ -33,12 +33,15 @@ int wl_game_unis(const wchar_t *exePath, const char **name, const char **title);
 int wl_game_alls(const wchar_t *exePath, const char **name, const char **title);     // Sega ALLS (SWDC, x64: amdaemon and the game)
 void wl_allnet_start(unsigned gateway); // allnet.cpp, in amdaemon: ALL.Net and the title server on this PC (gateway 0xC0A8AC01: 192.168.172.1)
 void wl_allnet_game(void);              // allnet.cpp, in the game: local ABaaS, or Artemis when TITLE_SERVER=ARTEMIS
+void wl_allnet_matching(void);          // allnet.cpp, in SWDC, once LINK is known: its matching server
 void wl_allnet_game_names(void);       // allnet.cpp, in the game: the names it looks up itself (THE ARCADE's echo servers), as amdaemon's
 void wl_allnet_game_router(unsigned router); // allnet.cpp, in the game: the shop's router (tenporouter.loc) at this address
 void wl_allnet_allow_artemis(void);    // allnet.cpp: Artemis (TITLE_SERVER=ARTEMIS) reachable on the local network
 unsigned long wl_allnet_artemis_ip(void); // allnet.cpp: Artemis's address (network order), 0 when TITLE_SERVER is LOCAL
 struct sockaddr;
 struct sockaddr_in;
+// allnet.cpp: 1 for a connection its own connect takes to a server (this PC's, or TITLE_HOST), in a process where it has one
+int wl_allnet_takes(const struct sockaddr *a, int len);
 int wl_allnet_module_server(const struct sockaddr *a, int len, struct sockaddr_in *to); // allnet.cpp: Initial D 6/7/8's server list address -> TITLE_HOST
 int wl_game_stormracer(const wchar_t *exePath, const char **name, const char **title); // Storm Racer G (usb_io.dll)
 int wl_game_cardrw(const wchar_t *exePath, const char **name, const char **title);     // Initial D 7 and 8's card unit (picodaemon.exe)

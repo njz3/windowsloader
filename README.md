@@ -246,8 +246,11 @@ their own strength and damper, in their options: try them first when a wheel swi
 4. Start the game on every cabinet.
 
 `LINK = AUTO` needs no address: the cabinets find each other on the network (UDP 50765, to let through the
-firewall) and take their numbers in the order they start. It is not for Daytona Championship USA nor Initial
-D Zero. `LINK_NET = 192.168.1` chooses the network card. `LINK = OFF`, or empty: the cabinet plays alone.
+firewall) and take their numbers in the order they start. It is not for Daytona Championship USA.
+Initial D's games look for each other before they start, for 10 s from the first one (UDP 50768, for
+`windowsloader.exe` and `windowsloader64.exe`), then agree on the cabinets' list: one that finds no other, or
+that a firewall keeps from hearing the others, plays alone. `LINK_NET = 192.168.1` chooses the network card.
+`LINK = OFF`, or empty: the cabinet plays alone.
 
 When the cabinets do not find each other, check the firewall first, then that the `LINK` lines are the same.
 The log's `link:` lines tell the cabinet's number and the traffic with the others.
