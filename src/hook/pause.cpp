@@ -35,6 +35,31 @@ static BOOL(WINAPI *oQueryPerformanceCounter)(LARGE_INTEGER *);
 static DWORD(WINAPI *oGetTickCount)(void);
 static DWORD(WINAPI *oTimeGetTime)(void);
 
+// The game's clocks made faster for a time (wl_clock_rate): what they have gained, on top of the real
+// time. A start's fixed waits only, where nothing outside the program is waited for
+typedef struct
+{
+    LONGLONG gained, from; // before the present rate; the real clock when it began
+} FastClock;
+static FastClock g_fast[3]; // the counter, GetTickCount, timeGetTime
+static volatile LONG g_rate = 1, g_fastUsed;
+static SRWLOCK g_fastLock = SRWLOCK_INIT;
+
+static LONGLONG gained(int clock, LONGLONG real) // under g_fastLock
+{
+    return g_fast[clock].gained + (g_rate - 1) * (real - g_fast[clock].from);
+}
+
+static LONGLONG fast(int clock, LONGLONG real)
+{
+    if (!g_fastUsed)
+        return 0;
+    AcquireSRWLockShared(&g_fastLock);
+    const LONGLONG g = gained(clock, real);
+    ReleaseSRWLockShared(&g_fastLock);
+    return g;
+}
+
 static LONGLONG read64(volatile LONGLONG *v)
 {
     return InterlockedCompareExchange64(v, 0, 0);
@@ -44,18 +69,43 @@ static BOOL WINAPI game_QueryPerformanceCounter(LARGE_INTEGER *c)
 {
     BOOL ok = oQueryPerformanceCounter(c);
     if (ok && c)
-        c->QuadPart = g_paused ? read64(&g_qpcFrozen) : c->QuadPart - read64(&g_qpcPaused);
+        c->QuadPart = g_paused ? read64(&g_qpcFrozen) : c->QuadPart - read64(&g_qpcPaused) + fast(0, c->QuadPart);
     return ok;
 }
 
 static DWORD WINAPI game_GetTickCount(void)
 {
-    return g_paused ? (DWORD)g_tickFrozen : oGetTickCount() - (DWORD)g_tickPaused;
+    if (g_paused)
+        return (DWORD)g_tickFrozen;
+    const DWORD now = oGetTickCount();
+    return now - (DWORD)g_tickPaused + (DWORD)fast(1, now);
 }
 
 static DWORD WINAPI game_timeGetTime(void)
 {
-    return g_paused ? (DWORD)g_tgtFrozen : oTimeGetTime() - (DWORD)g_tgtPaused;
+    if (g_paused)
+        return (DWORD)g_tgtFrozen;
+    const DWORD now = oTimeGetTime();
+    return now - (DWORD)g_tgtPaused + (DWORD)fast(2, now);
+}
+
+void wl_clock_rate(int rate)
+{
+    if (rate < 1 || rate == g_rate || g_paused)
+        return;
+    AcquireSRWLockExclusive(&g_fastLock);
+    LARGE_INTEGER c;
+    oQueryPerformanceCounter(&c);
+    const LONGLONG now[3] = {c.QuadPart, oGetTickCount(), oTimeGetTime()};
+    for (int i = 0; i < 3; i++)
+    {
+        g_fast[i].gained = gained(i, now[i]);
+        g_fast[i].from = now[i];
+    }
+    g_rate = rate;
+    g_fastUsed = 1;
+    ReleaseSRWLockExclusive(&g_fastLock);
+    wl_log("clock: the game's clocks x%d", rate);
 }
 
 void wl_pause_init(void)
@@ -146,15 +196,16 @@ static void set_mute(int mute)
 
 void wl_pause_begin(void)
 {
+    wl_clock_rate(1);
     LARGE_INTEGER now;
     oQueryPerformanceCounter(&now);
     InterlockedExchange64(&g_qpcStart, now.QuadPart);
-    InterlockedExchange64(&g_qpcFrozen, now.QuadPart - read64(&g_qpcPaused));
+    InterlockedExchange64(&g_qpcFrozen, now.QuadPart - read64(&g_qpcPaused) + fast(0, now.QuadPart));
     DWORD tick = oGetTickCount(), tgt = oTimeGetTime();
     InterlockedExchange(&g_tickStart, (LONG)tick);
     InterlockedExchange(&g_tgtStart, (LONG)tgt);
-    InterlockedExchange(&g_tickFrozen, (LONG)(tick - (DWORD)g_tickPaused));
-    InterlockedExchange(&g_tgtFrozen, (LONG)(tgt - (DWORD)g_tgtPaused));
+    InterlockedExchange(&g_tickFrozen, (LONG)(tick - (DWORD)g_tickPaused + (DWORD)fast(1, tick)));
+    InterlockedExchange(&g_tgtFrozen, (LONG)(tgt - (DWORD)g_tgtPaused + (DWORD)fast(2, tgt)));
     InterlockedExchange(&g_paused, 1);
     set_mute(1);
 }

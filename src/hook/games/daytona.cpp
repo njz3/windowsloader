@@ -66,6 +66,7 @@
 #include "log.h"
 #include "model2drive.h"
 #include "outputs.h"
+#include "pause.h"
 #include "segashell.h"
 #include "vdinput.h"
 
@@ -425,6 +426,7 @@ static DWORD WINAPI wrapper_thread(LPVOID)
     return 0;
 }
 
+static void start_over(void);
 // The game starting c:\sega\shell\InpWrapper.exe "-h=<window> -p=<port>": windowsloader plays it
 static int process_handler(const char *app, const char *cmd)
 {
@@ -432,6 +434,7 @@ static int process_handler(const char *app, const char *cmd)
     if (n < 14 || _stricmp(app + n - 14, "InpWrapper.exe"))
         return 0;
     const char *h = strstr(cmd, "-h="), *p = strstr(cmd, "-p=");
+    start_over();
     if (!h || g_gameWindow)
         return 1;
     g_gameWindow = (HWND)(UINT_PTR)strtoul(h + 3, NULL, 16);
@@ -1237,10 +1240,45 @@ static void camera_patch(void)
     wl_hook_code(base + g_build->camera, (void *)camera_ctor, (void **)&o_camera_ctor, "cv::VideoCapture::VideoCapture(int), the camera");
 }
 
+// Alone, its loading (its files put in place a few each frame, 60 frames a second by its own clock) and
+// its network's power-on test, for 45 s, with its clocks faster: up to its motor's program, which it
+// starts once loaded (process_handler). In a link the other cabinets are waited for: the real time
+#define START_RATE 4
+static volatile LONG g_startFast;
+
+static void start_over(void)
+{
+    if (InterlockedExchange(&g_startFast, 0))
+        wl_clock_rate(1);
+}
+
+static DWORD WINAPI start_limit(LPVOID unused)
+{
+    Sleep(200); // the settings are read before the clocks are replaced (dllmain.cpp)
+    wl_clock_rate(START_RATE);
+    if (!g_startFast)
+        wl_clock_rate(1); // already loaded
+    Sleep(90000);
+    start_over();
+    return 0;
+}
+
+static void start_faster(void)
+{
+    static LONG done;
+    if (InterlockedExchange(&done, 1) || g_linkCount)
+        return;
+    g_startFast = 1;
+    HANDLE t = CreateThread(NULL, 0, start_limit, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
+}
+
 static void daytona_settings(void)
 {
     read_options();
     link_settings();
+    start_faster();
     wl_camera_settings();
 }
 

@@ -2276,6 +2276,30 @@ static int dd_card_held(void)
     return held(g_ddInputs, DD_CARD);
 }
 
+// The protection key looked for on the network at the start: the key's library asks this PC's port 475 (the
+// broadcast is refused, system.cpp), then waits 1 s for an answer, sixteen times: 15 s of the start with
+// nothing coming. A key's service on this PC answers at once: 50 ms are enough for it. Only that wait, told
+// by the code around its call (both versions of the game have it), the game's other sockets left alone
+static int(WINAPI *oDdSelect)(int, void *, void *, void *, const void *);
+static int WINAPI dd_select(int count, void *reads, void *writes, void *errors, const void *timeout)
+{
+    // its two waits: over IPX or a stream, over UDP
+    static const unsigned char after[2][16] = {{0x85, 0xC0, 0x75, 0x0C, 0x33, 0xC0, 0x5F, 0x5E, 0x5B, 0x81, 0xC4, 0x24, 0x01, 0x00, 0x00, 0xC3},
+                                               {0x85, 0xC0, 0x0F, 0x84, 0x91, 0x00, 0x00, 0x00, 0x8D, 0x44, 0x24, 0x10, 0x8D, 0x4C, 0x24, 0x20}};
+    const unsigned char *caller = (const unsigned char *)WL_CALLER, *exe = (const unsigned char *)GetModuleHandleW(NULL);
+    const IMAGE_NT_HEADERS *nt = (const IMAGE_NT_HEADERS *)(exe + ((const IMAGE_DOS_HEADER *)exe)->e_lfanew);
+    if (timeout && caller > exe && caller + 16 < exe + nt->OptionalHeader.SizeOfImage &&
+        (!memcmp(caller, after[0], 16) || !memcmp(caller, after[1], 16)))
+    {
+        static volatile LONG told;
+        if (!InterlockedExchange(&told, 1))
+            wl_log("game: Dirty Drivin's protection key looked for on the network: 50 ms for this PC's answer, not 1 s");
+        static const long shorter[2] = {0, 50000}; // a timeval
+        return oDdSelect(count, reads, writes, errors, shorter);
+    }
+    return oDdSelect(count, reads, writes, errors, timeout);
+}
+
 static int install_dirtydrivin(void)
 {
     if (!apply_fixes(DD_FIXES, (int)(sizeof DD_FIXES / sizeof DD_FIXES[0]), "fix"))
@@ -2312,6 +2336,9 @@ static int install_dirtydrivin(void)
     void *gaks = (void *)GetProcAddress(GetModuleHandleW(L"user32.dll"), "GetAsyncKeyState");
     if (gaks)
         wl_hook_code(gaks, (void *)dd_get_async_key_state, (void **)&oGetAsyncKeyState, "GetAsyncKeyState (Dirty Drivin's START, VIEW)");
+    HMODULE ws2 = LoadLibraryW(L"ws2_32.dll");
+    if (void *select = ws2 ? (void *)GetProcAddress(ws2, "select") : NULL)
+        wl_hook_code(select, (void *)dd_select, (void **)&oDdSelect, "select (Dirty Drivin's search for its key)");
     CloseHandle(CreateThread(NULL, 0, dd_thread, NULL, 0, NULL));
     wl_inputs_set_table(g_ddInputs, DD_COUNT);
     wl_game_set_boards("Controls: the game's developer keyboard and coin board, from windowsloader's inputs",

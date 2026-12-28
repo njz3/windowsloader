@@ -170,7 +170,13 @@ static const char g_idCabinetLabel[] = WL_N("Numéro de la borne (siège)");
 
 // Initial D Zero's: amdaemon's language, its server (ALL.Net, Aime and the UserDB, all on the same host) and
 // its Aime card, as SWDC's
+// Initial D's wheel: Zero, 6, 7, 8 and THE ARCADE
+static const char g_idWheelLabel[] = WL_N("Démarrage rapide du volant");
+static const char g_idWheelHelp[] =
+    WL_N("Coché : avec la carte du volant émulée, l'attente de l'autotest du moteur (15 secondes) est raccourcie ; le recentrage du volant "
+         "garde sa durée. Décoché : la séquence d'origine, faite pour le moteur d'une vraie borne. Pris au prochain lancement.");
 static const WlGameOption g_idzOptions[] = {
+    {"WHEEL_FAST_START", g_idWheelLabel, g_idWheelHelp, WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL},
     {"LANGUAGE", WL_N("Langue des messages d'amdaemon"), WL_N("Les écrans d'erreur et d'avertissement de la plateforme."), WL_OPTION_CHOICE,
      g_allsLanguages, 0, 0, "ENGLISH", 1, NULL},
     {"TITLE_SERVER", WL_N("Serveur"),
@@ -222,14 +228,8 @@ static const WlOptionChoice g_idacSeats[] = {
     {NULL, NULL},
 };
 
-// Initial D 6, 7, 8 and THE ARCADE
-static const char g_idWheelLabel[] = WL_N("Démarrage rapide du volant");
-static const char g_idWheelHelp[] =
-    WL_N("Coché : le démarrage du volant, fait pour le moteur d'une vraie borne, est raccourci avec la carte du volant émulée. "
-         "Décoché : la séquence d'origine, à garder quand la carte émulée commande un vrai moteur. "
-         "Pris au prochain lancement.");
-
 static const WlGameOption g_idacOptions[] = {
+    {"WHEEL_FAST_START", g_idWheelLabel, g_idWheelHelp, WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL},
     {"CULTURE", WL_N("Langue du jeu"), WL_N("Les textes du jeu (-culture=ja ou en). Pris au prochain lancement."), WL_OPTION_CHOICE, g_idacCultures, 0,
      0, "JA", 1, NULL},
     {"LANGUAGE", WL_N("Langue des messages d'amdaemon"), WL_N("Les écrans d'erreur et d'avertissement de la plateforme."), WL_OPTION_CHOICE,
@@ -292,7 +292,6 @@ static const WlGameOption g_idacOptions[] = {
      WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
     {"FFB_PHYSICS_GAME", WL_N("Force du jeu (%)"), WL_N("La force que le jeu envoie lui-même au volant, gardée avec ces effets."),
      WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
-    {"WHEEL_FAST_START", g_idWheelLabel, g_idWheelHelp, WL_OPTION_BOOL, NULL, 0, 0, "false", 1, NULL},
     // The start's two notices in the game's Blueprints (alls.cpp)
     {"NOTICES_FAST_START", WL_N("Avertissements du démarrage raccourcis"),
      WL_N("Coché : au démarrage, l'écran « ne touchez pas le volant ni les pédales » dure 0,3 s au lieu de 5 s et l'écran WARNING "
@@ -518,7 +517,7 @@ static const char g_id8CabinetHelp[] =
     WL_CARD_READER_OPTIONS,                                                                                        \
     {"FREE_PLAY", g_id8FreePlayLabel, g_id8FreePlayHelp, WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL},             \
     WL_SERVOBOARD_OPTIONS("100"), \
-    {"WHEEL_FAST_START", g_idWheelLabel, g_idWheelHelp, WL_OPTION_BOOL, NULL, 0, 0, "false", 1, NULL}
+    {"WHEEL_FAST_START", g_idWheelLabel, g_idWheelHelp, WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL}
 
 static const WlGameOption g_id67Options[] = {
     ID_COMMON_OPTIONS,

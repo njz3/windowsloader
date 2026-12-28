@@ -55,6 +55,7 @@
 #include "nfcreader.h"
 #include "vscreen.h"
 #include "outputs.h"
+#include "pause.h"
 #include "vdev.h"
 #include "vhid.h"
 #include "wlshared.h"
@@ -3078,8 +3079,11 @@ static const wchar_t *idac_amfs(void)
 #if defined(_M_X64)
 static DWORD WINAPI idac_notices(void *);
 #endif
+static void start_trace(const char *text);
+
 static void idac_log_message(const char *text)
 {
+    start_trace(text);
     idac_display_message(text);
 #if defined(_M_X64) // the game is 64 bits
     if (strstr(text, "LogIndRaceSys: StartRace:"))
@@ -3116,41 +3120,6 @@ static void daemon_fast_start(void)
 }
 
 #if defined(_M_X64)
-// The wheel's start sequence (3.21.00 +0x72EC80, Season 5 +0x72C6E0) leaves a real motor the time to
-// move, as Initial D 8's (ringedge.cpp): faster only with WHEEL_FAST_START and the board emulated
-#define IDAC_WHEEL_START_SPEED 8
-typedef char (*IdacWheelStart)(void *self, int elapsed, void *third);
-static IdacWheelStart oIdacWheelStart;
-static char idac_wheel_start(void *self, int elapsed, void *third)
-{
-    static int speed; // the settings are read once the game runs
-    if (!speed)
-    {
-        int fast = wl_game_option_bool("WHEEL_FAST_START"), emulated = wl_settings_get_bool("Emulation", "EMULATE_DRIVEBOARD", 1);
-        speed = fast && emulated ? IDAC_WHEEL_START_SPEED : 1;
-        wl_log("idac: the servoboard's start timetable %s",
-               speed > 1 ? "shortened (WHEEL_FAST_START)"
-                         : (fast ? "kept: a real board (EMULATE_DRIVEBOARD false)" : "kept (WHEEL_FAST_START false)"));
-    }
-    return oIdacWheelStart(self, elapsed > 0 ? elapsed * speed : elapsed, third);
-}
-
-static void idac_fast_start(void)
-{
-    unsigned char *exe = (unsigned char *)GetModuleHandleW(NULL);
-    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(exe + ((IMAGE_DOS_HEADER *)exe)->e_lfanew);
-    const size_t size = nt->OptionalHeader.SizeOfImage;
-    // push rbx; sub rsp, 30h; mov eax, [rcx+2Ch]; mov rbx, rcx; add eax, -4; cmp eax, 12h; ja
-    static const unsigned char wheel[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x41, 0x2C, 0x48,
-                                          0x8B, 0xD9, 0x83, 0xC0, 0xFC, 0x83, 0xF8, 0x12, 0x77};
-    unsigned char *at = NULL;
-    for (size_t i = 0x1000; i + sizeof wheel <= size && !at; i++)
-        if (exe[i] == wheel[0] && !memcmp(exe + i, wheel, sizeof wheel))
-            at = exe + i;
-    if (!at || !wl_hook_code(at, (void *)idac_wheel_start, (void **)&oIdacWheelStart, "the servoboard's start timetable (WHEEL_FAST_START)"))
-        wl_log("idac: the servoboard's start timetable not found: kept");
-}
-
 // The start's two notices, in the game's Blueprints (BP_BootCheck): "do not touch the steering wheel,
 // brake or gas pedal" is a Delay of 5 s before the pedals are measured (WBP_Steer_Main: SelectFloat(0.3,
 // 5.0, IsPlayInEditor)), and WARNING stays 10 s (PrepareWarning: 0.2 s in the editor). With
@@ -3209,6 +3178,8 @@ static void idac_setup(int daemon)
 {
     // The copy's drives as segatools' [vfs] has them in AMDaemon: E: amfs, Y: AppData
     drive("E:", idac_amfs());
+    if (daemon && !has_icf(L"AMDaemon\\amfs") && !has_icf(L"..\\..\\..\\amfs"))
+        wl_log("idac: no ICF1 (the version's identity) in the copy's amfs folder: amdaemon refuses to start, the game stops on ERROR 4105");
     drive("Y:", L"AMDaemon\\AppData");
     wl_hooks_add(g_driveHooks, sizeof g_driveHooks / sizeof g_driveHooks[0]);
     static const unsigned char mac[6] = {0x00, 0xD0, 0xF1, 0x01, 0x02, 0x05};
@@ -3235,9 +3206,6 @@ static void idac_setup(int daemon)
     }
     idac_display_install();
     wl_system_debug_listener(idac_log_message);
-#if defined(_M_X64)
-    idac_fast_start();
-#endif
     // The game's boards: the motor (838-15069) on COM1, the LEDs on COM2
     wl_servoboard_register("COM1");
     wl_vdev_label("COM1", WL_N("Carte moteur du volant (838-15069)"));
@@ -3391,6 +3359,169 @@ static void nu_setup(int daemon, int box)
     wl_servoboard_register("COM1");
 }
 
+// Initial D Zero's and THE ARCADE's start waits 21 s for the wheel's motor (servoboard commands FF, FA,
+// 81, 82, FC, 80... at fixed times, FA after F0 the last), then shows its warning and the shop's link
+// for 10 to 15 s. With WHEEL_FAST_START and the emulated board, the game's clocks go faster there (the
+// same in every version, no address of the program; THE ARCADE's test by its timetable below): x6 for the 15 s the board's own test takes, no
+// force asked; the real time for the 6 s the game centres the wheel, from 80 on, a real motor following
+// it; then x4 up to the attract mode, but linked, the other cabinets being looked for there. Never
+// more than 40 s
+#define START_WHEEL_RATE 6
+#define START_REST_RATE 4
+static volatile LONG g_startStep; // 0 not begun, 1 the board's test, 2 the wheel centred, 3 its F0 seen, 4 the rest, 5 over
+static int g_startTimetable; // THE ARCADE's timetable found: it goes faster, not the clocks, for the board's test
+
+// These games count their frames, a sixtieth of a second each: that many times as many frames, their
+// own limit of 60 a second being kept by the clocks
+static volatile LONG g_startRate = 1;
+static double start_pace(void)
+{
+    return g_startRate > 1 ? 1000.0 / 60 / g_startRate : -1;
+}
+
+static void start_over(const char *why)
+{
+    if (InterlockedExchange(&g_startStep, 5) == 5)
+        return;
+    g_startRate = 1;
+    wl_clock_rate(1);
+    wl_log("%s: the shortened start is over (%s)", g_game->name, why);
+}
+
+static DWORD WINAPI start_limit(LPVOID unused)
+{
+    Sleep(40000);
+    start_over("40 s");
+    return 0;
+}
+
+static void start_servo(const unsigned char *f)
+{
+    if (g_startStep >= 4)
+        return;
+    if (!g_startStep)
+    {
+        if (f[0] != 0xFF)
+            return;
+        if (!wl_game_option_bool("WHEEL_FAST_START") || !wl_settings_get_bool("Emulation", "EMULATE_DRIVEBOARD", 1))
+        {
+            g_startStep = 5;
+            return;
+        }
+        g_startStep = 1;
+        HANDLE t = CreateThread(NULL, 0, start_limit, NULL, 0, NULL);
+        if (t)
+            CloseHandle(t);
+        if (!g_startTimetable)
+        {
+            wl_clock_rate(START_WHEEL_RATE);
+            g_startRate = START_WHEEL_RATE;
+        }
+    }
+    if (f[0] == 0x80 && g_startStep == 1)
+    {
+        g_startStep = 2;
+        g_startRate = 1;
+        wl_clock_rate(1);
+    }
+    else if (f[0] == 0xF0)
+        g_startStep = 3;
+    else if (f[0] == 0xFA && g_startStep == 3)
+    {
+        if (wl_link_count())
+            start_over("the wheel's, linked");
+        else
+        {
+            g_startStep = 4;
+            wl_clock_rate(START_REST_RATE);
+            g_startRate = START_REST_RATE;
+        }
+    }
+}
+
+#if defined(_M_X64)
+// THE ARCADE's wheel sequence has a timetable of its own (3.21.00 +0x72EC80, Season 5 +0x72C6E0; as
+// Initial D 8's, ringedge.cpp): called each frame with the ms since it began. Its time eight times as
+// fast for the board's test, then the real one from the centring (80) on, going on from where it was
+#define IDAC_WHEEL_START_SPEED 8
+typedef char (*IdacWheelStart)(void *self, int elapsed, void *third);
+static IdacWheelStart oIdacWheelStart;
+static char idac_wheel_start(void *self, int elapsed, void *third)
+{
+    static int last, told; // the game's time, the one it is given
+    if (elapsed < last)
+        last = told = 0; // begun again
+    told += (elapsed - last) * (g_startStep == 1 ? IDAC_WHEEL_START_SPEED : 1);
+    last = elapsed;
+    return oIdacWheelStart(self, told, third);
+}
+
+static void idac_fast_start(void)
+{
+    unsigned char *exe = (unsigned char *)GetModuleHandleW(NULL);
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(exe + ((IMAGE_DOS_HEADER *)exe)->e_lfanew);
+    const size_t size = nt->OptionalHeader.SizeOfImage;
+    // push rbx; sub rsp, 30h; mov eax, [rcx+2Ch]; mov rbx, rcx; add eax, -4; cmp eax, 12h; ja
+    static const unsigned char wheel[] = {0x40, 0x53, 0x48, 0x83, 0xEC, 0x30, 0x8B, 0x41, 0x2C, 0x48,
+                                          0x8B, 0xD9, 0x83, 0xC0, 0xFC, 0x83, 0xF8, 0x12, 0x77};
+    unsigned char *at = NULL;
+    for (size_t i = 0x1000; i + sizeof wheel <= size && !at; i++)
+        if (exe[i] == wheel[0] && !memcmp(exe + i, wheel, sizeof wheel))
+            at = exe + i;
+    g_startTimetable = at && wl_hook_code(at, (void *)idac_wheel_start, (void **)&oIdacWheelStart, "the servoboard's start timetable (WHEEL_FAST_START)");
+    if (!g_startTimetable)
+        wl_log("idac: the servoboard's start timetable not found: the game's clocks faster instead");
+}
+#endif
+
+static void start_trace(const char *text)
+{
+    if (g_startStep && g_startStep < 5 && (strstr(text, "PL_Advertise") || strstr(text, "Create seqAdvertise")))
+        start_over("the attract mode");
+}
+
+// SWDC writes no line for its maps: its entrance's name asked for as a file, before it loads it
+static void start_missing(const wchar_t *path)
+{
+    if (g_startStep && g_startStep < 5 && wcsstr(path, L"PL_Entrance"))
+        start_over("the entrance");
+}
+
+// SWDC, alone: its network test listens 30 s (UDP 40257) for another main cabinet before it takes itself as
+// the one ("CONNECT MAIN CABINET"), then 20 s more for the others: the clocks x4 from there to its
+// entrance. Not before: its wheel's wait is also the time its servers answer in, and its test, begun
+// sooner, finds the game server BAD
+static void start_listening(int port)
+{
+    if (port != 40257 || g_startStep || wl_link_count())
+        return;
+    g_startStep = 4;
+    HANDLE t = CreateThread(NULL, 0, start_limit, NULL, 0, NULL);
+    if (t)
+        CloseHandle(t);
+    g_startRate = START_REST_RATE;
+    wl_clock_rate(START_REST_RATE);
+}
+
+static void swdc_start_faster(void)
+{
+    wl_system_bind_watch(start_listening);
+    wl_files_missing_watch(start_missing);
+    wl_present_unpaced(start_pace);
+}
+
+static void start_faster(void)
+{
+    wl_servoboard_watch(start_servo);
+    if (strcmp(g_game->name, "idac")) // THE ARCADE's own listener calls it (idac_log_message)
+        wl_system_debug_listener(start_trace);
+#if defined(_M_X64)
+    else
+        idac_fast_start();
+#endif
+    wl_present_unpaced(start_pace);
+}
+
 // A folder and the ones above it made (inside wl_busy_enter: windowsloader's own, the path
 // already the right one)
 static void make_folders(const wchar_t *path)
@@ -3508,6 +3639,8 @@ int wl_game_alls(const wchar_t *exePath, const char **name, const char **title)
         wl_game_option_hooks("AIME_ACCESS_CODE", aime_access_apply, NULL);
         wl_game_on_settings(daemon ? idac_daemon_settings : idac_game_settings);
         idac_setup(daemon);
+        if (!daemon)
+            start_faster();
         return 1;
     }
     if (g_game->nu)
@@ -3518,6 +3651,8 @@ int wl_game_alls(const wchar_t *exePath, const char **name, const char **title)
         if (daemon)
             wl_game_on_settings(nu_daemon_settings);
         nu_setup(daemon, box);
+        if (!daemon && !box)
+            start_faster();
         return 1;
     }
     g_table = g_inputs;
@@ -3535,6 +3670,8 @@ int wl_game_alls(const wchar_t *exePath, const char **name, const char **title)
     drive("Y:", L"Y");
     wl_hooks_add(g_driveHooks, sizeof g_driveHooks / sizeof g_driveHooks[0]);
     g_swdcDaemon = daemon;
+    if (!daemon)
+        swdc_start_faster();
     wl_netenv_fake(0xC0A8AC0B, 0xC0A8AC01, g_swdcMac); // the cabinet's card (g_swdcMac)
     if (daemon)
     {

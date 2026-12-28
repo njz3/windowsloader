@@ -676,6 +676,51 @@ void wl_gl_frame(int width, int height, int (*drawn)(void))
 // SwapBuffers
 // ------------------------------------------------------------------------------
 
+// A game's start not held to the screen's refresh, as wl_present_unpaced: the swap interval 0 while
+// pace() answers 1, then the game's own again. The game may set it itself in between (its own call goes
+// to the driver): the one put back is the last one read before
+static int (*g_glUnpaced)(void);
+void wl_gl_unpaced(int (*unpaced)(void))
+{
+    g_glUnpaced = unpaced;
+}
+
+static void gl_pace(void)
+{
+    typedef BOOL(WINAPI * SetInterval)(int);
+    typedef int(WINAPI * GetInterval)(void);
+    static SetInterval set;
+    static GetInterval get;
+    static int looked, off, was = 1;
+    if (!g_glUnpaced)
+        return;
+    if (!looked)
+    {
+        looked = 1;
+        set = (SetInterval)owglGetProcAddress("wglSwapIntervalEXT");
+        get = (GetInterval)owglGetProcAddress("wglGetSwapIntervalEXT");
+        wl_log("OpenGL: the start not held to the screen's refresh: %s", set && get ? "ready" : "no swap interval in this driver");
+    }
+    if (!set || !get)
+        return;
+    const int now = g_glUnpaced();
+    if (now)
+    {
+        const int interval = get();
+        if (interval)
+        {
+            was = interval;
+            set(0);
+        }
+    }
+    else if (off)
+    {
+        set(was);
+        wl_log("OpenGL: the swap interval %d again", was);
+    }
+    off = now;
+}
+
 static BOOL(WINAPI *oSwapBuffers)(HDC);
 static BOOL WINAPI hSwapBuffers(HDC dc)
 {
@@ -722,6 +767,7 @@ static BOOL WINAPI hSwapBuffers(HDC dc)
         if (w > 0 && h > 0)
             take_pending_shot(0, w, h);
     }
+    gl_pace();
     BOOL ok = oSwapBuffers(dc);
     if (t && g_drawn)
     {

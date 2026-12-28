@@ -815,6 +815,15 @@ static void gdi_copy(IDXGISwapChain *sc)
 #define DXGI_PRESENT_ALLOW_TEARING 0x00000200UL // dxgi1_5.h
 #endif
 
+// A game's start, while pace() answers a frame's shortest time in milliseconds: its frames shown
+// without waiting for the screen's refresh (a loading that takes its files a few a frame goes faster).
+// Below 0: the screen's pace, as the game asks
+static double (*g_pace)(void);
+void wl_present_unpaced(double (*pace)(void))
+{
+    g_pace = pace;
+}
+
 static HRESULT(STDMETHODCALLTYPE *oPresent)(IDXGISwapChain *, UINT, UINT);
 static HRESULT STDMETHODCALLTYPE present_out(IDXGISwapChain *sc, UINT sync, UINT flags)
 {
@@ -838,6 +847,26 @@ static HRESULT STDMETHODCALLTYPE present_out(IDXGISwapChain *sc, UINT sync, UINT
     }
     else if (vsync == WL_VSYNC_OFF)
         sync = 0;
+    const double pace = g_pace && !(flags & DXGI_PRESENT_TEST) ? g_pace() : -1;
+    if (pace >= 0)
+    {
+        static LONGLONG last;
+        // A real sleep, the processor left to the threads that load; the system's timer at 1 ms (it may be
+        // 15, a whole frame)
+        static int timer;
+        if (!timer)
+        {
+            timer = 1;
+            HMODULE winmm = LoadLibraryW(L"winmm.dll");
+            UINT(WINAPI * begin)(UINT) = winmm ? (UINT(WINAPI *)(UINT))GetProcAddress(winmm, "timeBeginPeriod") : NULL;
+            if (begin)
+                begin(1);
+        }
+        for (double left; last && (left = pace - qpc_ms(qpc_now() - last)) > 0;)
+            Sleep(left > 1.5 ? 1 : 0);
+        last = qpc_now();
+        sync = 0;
+    }
     if (!wl_display_gdi() || (flags & DXGI_PRESENT_TEST))
         return oPresent(sc, sync, flags);
     if (wl_display_gdi_due(!sync)) // a game that does not wait for the screen: not slowed down by the copy
@@ -1667,7 +1696,41 @@ static HRESULT WINAPI hD3DX10CreateShaderResourceViewFromFileA(ID3D10Device *dev
     return done ? hr : oD3DX10CreateShaderResourceViewFromFileA(dev, file, oneLevel ? &g_oneLevelLoad : load, pump, out, result);
 }
 
+// D3DX10's thread pump, where the game's pictures are read and their smaller levels worked out: Mario
+// Kart Arcade GP DX asks for one processing thread, a cabinet's processor of its time, and waits for
+// it on its loading screens (500 pictures, 437 MB of them, worked out again at each start). More of
+// them, the same pictures: the pump is made for it, and still gives the device its textures on the
+// game's own thread. Two processors left to the game, and no more than PUMP_THREADS: each one works
+// on a whole picture in the game's address space
+#define PUMP_THREADS 6
+static int g_pumpThreads; // wl_d3dx10_pump_threads
+static HRESULT(WINAPI *oD3DX10CreateThreadPump)(UINT, UINT, void **);
+static HRESULT WINAPI hD3DX10CreateThreadPump(UINT io, UINT processing, void **pump)
+{
+    // This PC's processors, those the game may use (its affinity)
+    DWORD_PTR mine = 0, all = 0;
+    UINT cpus = 0;
+    if (GetProcessAffinityMask(GetCurrentProcess(), &mine, &all))
+        for (; mine; mine &= mine - 1)
+            cpus++;
+    UINT want = cpus > PUMP_THREADS + 2 ? PUMP_THREADS : cpus > 3 ? cpus - 2 : 1;
+    // 0: D3DX10's own choice, one by processor
+    if (!g_pumpThreads || !processing || want <= processing)
+        want = processing;
+    HRESULT hr = oD3DX10CreateThreadPump(io, want, pump);
+    if (FAILED(hr) && want != processing)
+        hr = oD3DX10CreateThreadPump(io, want = processing, pump);
+    wl_log("textures: D3DX10's thread pump: %u reading, %u processing threads (the game asks for %u), %u processors -> 0x%08lX", io, want, processing, cpus, hr);
+    return hr;
+}
+
+void wl_d3dx10_pump_threads(void)
+{
+    g_pumpThreads = 1;
+}
+
 static WlHook g_hooks[] = {
+    WL_HOOK(L"d3dx10_43.dll", D3DX10CreateThreadPump),
     WL_HOOK(L"d3dx10_43.dll", D3DX10CreateEffectFromFileA),
     WL_HOOK(L"d3dx10_43.dll", D3DX10CreateEffectFromFileW),
     WL_HOOK(L"d3dx10_43.dll", D3DX10CreateShaderResourceViewFromMemory),

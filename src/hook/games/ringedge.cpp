@@ -3133,15 +3133,60 @@ static void id_no_close_time(void)
 }
 
 #ifndef _WIN64
+// The start's network check asks each of the game's servers (scores, duels, events) by UDP and waits
+// 10 s for its answer, twice: a server that is there answers at once. 2 s in place of 10. The calls:
+// push 10000; push port; ...; push address; call ask
+#define ID_SERVER_WAIT_MS 2000
+static void id_short_server_checks(unsigned char *exe, unsigned char *end)
+{
+    // the first: push 10000; push edx; add eax, address; push eax; call ask; ret 4
+    static const unsigned char wait[] = {0x68, 0x10, 0x27, 0x00, 0x00};
+    unsigned char *first = NULL, *ask = NULL;
+    for (unsigned char *p = exe + 0x1000; !first && (p = image_find(p, end, wait, sizeof wait)) != NULL; p++)
+        if (p[5] == 0x52 && p[6] == 0x05 && p[11] == 0x50 && p[12] == 0xE8 && p[17] == 0xC2 && p[18] == 4)
+        {
+            first = p;
+            ask = p + 17 + *(const int *)(p + 13);
+        }
+    if (!first)
+    {
+        wl_log("%s: the servers' check not found: a server that does not answer makes the start wait 10 s, twice", A->tag);
+        return;
+    }
+    const DWORD was = 10000, now = ID_SERVER_WAIT_MS;
+    int made = 0;
+    unsigned char *stop = first + 0x1000 < end - 48 ? first + 0x1000 : end - 48;
+    for (unsigned char *p = first; (p = image_find(p, stop, wait, sizeof wait)) != NULL; p++)
+        for (int i = 6; i < 28; i++)
+            if (p[i] == 0xE8 && p + i + 5 + *(const int *)(p + i + 1) == ask)
+            {
+                made += wl_patch_code(p + 1, &was, &now, 4, "a server's answer waited for 2 s in place of 10") != 0;
+                break;
+            }
+    wl_log("%s: %d waits for a server's answer shortened", A->tag, made);
+}
+
 // The wheel's start sequence (Initial D 8 +0x37CB50, 7 +0x336F80, 6 +0x3188B0) leaves a real motor the
-// time to move; the emulated board needs none. Faster only with WHEEL_FAST_START: the emulated
-// board's output may drive a real motor, and a real board ([Emulation] EMULATE_DRIVEBOARD = false) has one
+// time to test itself; the emulated board needs none. That wait is faster with WHEEL_FAST_START, the
+// centring after it is not: the emulated board's output may drive a real motor. A real board ([Emulation] EMULATE_DRIVEBOARD = false) keeps it all
 #define ID_WHEEL_START_SPEED 8
 typedef char(__fastcall *IdWheelStart)(void *self, void *edx, int elapsed);
 static IdWheelStart oIdWheelStart;
+static int g_idLoaded; // the wheel's start reached: the loading before it is over
+static volatile LONG g_idCentring; // the board's test over, the wheel being centred by the game
+static void id_servo(const unsigned char *f)
+{
+    if (f[0] == 0x80 && !g_idCentring)
+        g_idCentring = 1;
+}
+static int id_loading(void)
+{
+    return !g_idLoaded;
+}
 static char __fastcall id_wheel_start(void *self, void *edx, int elapsed)
 {
     static int speed; // the settings are read once the game runs
+    g_idLoaded = 1;
     if (!speed)
     {
         int fast = wl_game_option_bool("WHEEL_FAST_START"), emulated = wl_settings_get_bool("Emulation", "EMULATE_DRIVEBOARD", 1);
@@ -3150,14 +3195,20 @@ static char __fastcall id_wheel_start(void *self, void *edx, int elapsed)
                speed > 1 ? "shortened (WHEEL_FAST_START)"
                          : (fast ? "kept: a real board (EMULATE_DRIVEBOARD false)" : "kept (WHEEL_FAST_START false)"));
     }
-    return oIdWheelStart(self, edx, elapsed > 0 ? elapsed * speed : elapsed);
+    // The wheel's centring (from 80 on) at its own pace, a real motor following it: only the wait for the
+    // board's own test goes faster
+    static int gained; // the time is counted from the timetable's beginning: what the wait gained is kept
+    if (!g_idCentring && elapsed > 0)
+        gained = elapsed * (speed - 1);
+    return oIdWheelStart(self, edx, elapsed + gained);
 }
 
 // Initial D 6, 7 and 8 wait at their start for things a PC does not have:
 // - a whole country's cabinets calling ALL.Net at the same time: the first accounting report is put off by
 //   0 to 60 s, by the keychip's serial (Initial D 8 +0x9517A3);
 // - a cabinet's screen changing its mode, 3 s each time (+0x7475F5): in windowed mode it does not change;
-// - the wheel's motor, above.
+// - the wheel's motor, above;
+// - a server that does not answer (Initial D 8's national duels, without their server): 10 s, twice.
 static void id_fast_start(void)
 {
     unsigned char *exe = (unsigned char *)GetModuleHandleW(NULL);
@@ -3169,6 +3220,7 @@ static void id_fast_start(void)
     unsigned char *at = image_find(exe, end, delay, sizeof delay);
     if (!at || !wl_patch_code(at, delay, noDelay, sizeof noDelay, "ALL.Net's first accounting report without its 0-60 s delay"))
         wl_log("%s: the accounting report's delay not found: the network check may wait up to 60 s", A->tag);
+    id_short_server_checks(exe, end);
     // or eax, 40h; mov ecx, [ebp-0DCh]; mov [ecx], eax; push 3000; call [Sleep]
     static const unsigned char sleep[] = {0x83, 0xC8, 0x40, 0x8B, 0x8D, 0x24, 0xFF, 0xFF, 0xFF, 0x89, 0x01, 0x68, 0xB8, 0x0B, 0x00, 0x00, 0xFF, 0x15};
     static const unsigned char push3000[] = {0x68, 0xB8, 0x0B, 0x00, 0x00}, push0[] = {0x68, 0x00, 0x00, 0x00, 0x00};
@@ -3183,6 +3235,12 @@ static void id_fast_start(void)
     at = image_find(exe, end, wheel, sizeof wheel);
     if (!at || !wl_hook_code(at, (void *)id_wheel_start, (void **)&oIdWheelStart, "the servoboard's start timetable (WHEEL_FAST_START)"))
         wl_log("%s: the servoboard's start timetable not found: kept", A->tag);
+    else
+        // Before it, Initial D 6 loads its models one a frame, for a minute: not held to 60 frames a second
+    {
+        wl_gl_unpaced(id_loading);
+        wl_servoboard_watch(id_servo);
+    }
 }
 #endif
 

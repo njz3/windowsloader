@@ -671,7 +671,7 @@ keep their files' sizes.
 | `FFB_PHYSICS` | `true`, `false` (`false`) | 8 Infinity only: physics force feedback, effects read from the car added to the game's force (see Force feedback) |
 | `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
 | `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
-| `WHEEL_FAST_START` | true, false (false) | A shorter start of the wheel with the emulated board; keep false when the emulated board drives a real motor |
+| `WHEEL_FAST_START` | true, false (true) | With the emulated board, the wait for the motor's own test shortened (15 s); the centring keeps its length. A real board keeps the whole sequence |
 | `SOUND_MUSIC`, `SOUND_ENGINE`, `SOUND_EFFECTS` | 0 to 200 (100) | 8 Infinity only: the music's, the engines' and the other sounds' volume, in % (see Sound) |
 | `LINK` | empty, addresses, `AUTO` (empty) | The PCs of the in-store battle, cabinet 1 first |
 | `CABINET` | 0 to 8 (0) | Number in the link, the seat for 1 and 2; 0: from the PC's address |
@@ -713,8 +713,9 @@ strength.
 one wheel, still being tuned.
 
 **Start**: shortened for the three games: ALL.Net's first report no longer waits up to 60 s, nor the game 3 s
-after each display mode change in windowed mode. `WHEEL_FAST_START` shortens it further; false by default,
-as the emulated board may drive a real motor. Without a server 8 Infinity waits for one: about 2 minutes, over 4
+after each display mode change in windowed mode. `WHEEL_FAST_START` leaves out the wait
+for the motor board's own test; the centring after it keeps its length, for a real motor behind the emulated
+board. The same in Zero and THE ARCADE. Without a server 8 Infinity waits for one: about 2 minutes, over 4
 when a server is set but does not answer.
 
 **Sound** (8 Infinity, initiald8sound.cpp): the game plays everything through XACT 3.3, every sound in one
@@ -857,8 +858,8 @@ come apart): they stay at 16:9 in the middle, with black bars. Taken at the next
 3440x1440; when a version's cameras are not found the race stays at 16:9 (the log says so).
 
 **Start**: about 43 s to the attract mode with a title server (it was 78 s), less with the two options below.
-`WHEEL_FAST_START` shortens the wheel's start with the emulated board; false by default, as that board may drive a
-real motor. `NOTICES_FAST_START` shortens the two notices after it ("do not
+`WHEEL_FAST_START` shortens, with the emulated board, the 15 s wait for the motor board's own test; the wheel's
+centring after it keeps its length, for a real motor behind that board. `NOTICES_FAST_START` shortens the two notices after it ("do not
 touch the steering wheel, brake or gas pedal" and WARNING); the pedals are still measured at the end of the first.
 Always: amdaemon gives up a router's name without an answer after 1 s, not 20 s, and the PC's network drives are
 hidden from it (it opens each one, 11 s when its server is away), but the copy's and `WRITE_DIR`'s.
@@ -884,7 +885,7 @@ hidden from it (it opens each one, 11 s when its server is away), but the copy's
 | `FFB_PHYSICS` | `true`, `false` (`false`) | Physics force feedback, effects read from the car added to the game's force (see Force feedback) |
 | `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
 | `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
-| `WHEEL_FAST_START` | `true`, `false` (`false`) | A shorter start of the wheel with the emulated board; keep false when the emulated board drives a real motor |
+| `WHEEL_FAST_START` | `true`, `false` (`true`) | With the emulated board, the wait for the motor's own test shortened (15 s); the centring keeps its length. A real board keeps the whole sequence |
 | `NOTICES_FAST_START` | `true`, `false` (`false`) | The start's two notices shown 0.3 s and 0.2 s instead of 5 s and 10 s |
 | `INDRUN_PATCH` | file name (empty) | Fallback only: a patch file for `IndRun.dll`, segatools' format |
 | `LINK` | empty, addresses, `AUTO` (empty) | The shop's PCs, cabinet 1 first |
@@ -937,6 +938,8 @@ lights, `brightSeatL` and `brightSeatR` (0 to 255). The Aime reader's LED: `brig
 
 **Known limits**
 - Never checked on a real cabinet, nor with a second one.
+- The copy needs its `amfs\ICF1` file (the version's identity): without it the game stops on ERROR 4105, and
+  the log says so.
 - With an empty write folder, the seat switches and free play are taken from the second start.
 
 ### Sega World Drivers Championship (`swdc`)
@@ -1004,6 +1007,8 @@ strength.
 the servoboard.
 
 **Known limits**
+- Alone, the 50 s its network test listens for other cabinets are played four times as fast; the wheel's own
+  start keeps its pace (the game server is answered during it).
 - No network race: the matching answers one player only.
 - The wheel's buttons and paddles do nothing with `CABINET = MINI`.
 - The service menu's force feedback test shows "CHECKING..." for up to 20 seconds before it opens.
@@ -1507,7 +1512,7 @@ other outputs are sent raw (`lamp<n>`).
 
 - The magnetic card reader and the card vendor (COM1) are not emulated: the game reports their error, and is
   played without a card.
-- Alone, the start waits about 35 s on "Connection: FAILURE".
+- Alone (no `LINK`), the start looks for a second cabinet for 1 s, not 30 s; linked, the game's own 30 s are kept.
 - Up to 20261219-5, all the shocks of a crash fell at once, at full force to their end. Corrected since (their shape,
   their delays, DirectInput's direction): checked in the game with a simulated wheel, not felt on a real one yet.
 
@@ -2236,8 +2241,9 @@ from `CABINET`, and the PC's network card settings are left alone. Raced with tw
 ### Dirty Drivin' (`dirtydrivin`)
 
 Raw Thrills PC, 2011 (build 1.14), 32 bits, Direct3D 9, `sdaemon.exe` started with
-`-WinPC -Windowed -r 1360x768` (CRC-32 `A933D4E5`; `2163043D`, another copy of the same program). Plays; its
-loading takes 2 to 3 minutes. On a cabinet: solo race, linked race, force feedback received, coins and keypad.
+`-WinPC -Windowed -r 1360x768` (CRC-32 `A933D4E5`; `2163043D`, another copy of the same program). Plays; the
+first logo comes about 10 s after the start (its key is no longer looked for on the network for 18 s). On a cabinet: solo race, linked race, force
+feedback received, coins and keypad.
 
 **Native resolution**: 1360x768.
 
@@ -2588,7 +2594,8 @@ which quits the game, is not given.
 - The camera during the race was reported wrong; not understood yet.
 - The shocks' direction was wrong up to 20261216-3; corrected from the game's program, not felt on a wheel since.
 - The centring spring brings a real wheel back to its centre; its best strength has still to be set.
-- 48 to 58 frames/s in a race on an older PC (Core i5-4590), limited by the game itself; 60 in the menus.
+- 48 to 58 frames/s in a race on an older PC (Core i5-4590); 60 in the menus. Measured before its network
+  threads, which offline used every processor for nothing, were made to pause (the loading: 39 s, now 23 s).
 - A white rectangle in the race display comes from a picture missing in the game's data.
 - No test menu.
 
