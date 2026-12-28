@@ -729,8 +729,9 @@ on the cabinet. Above 100 % a group is made louder, which may clip with the othe
   2, into the game's settings (on an empty save, at the second start) and takes it back without `LINK`. A
   third cabinet and up keep the settings of their test menu. Each cabinet has its own network card,
   192.168.1.(10+k), and its own board serial number. The games' UDP broadcasts go to `TITLE_HOST` and to the
-  other PCs. A server with the shop's server box is needed, on a PC that is no cabinet. `LINK = AUTO` works,
-  but written addresses are the advised setting. Checked on two real cabinets: 8 Infinity kept its pair and
+  other PCs. A server with the shop's server box is needed, on a PC that is no cabinet. `LINK = AUTO`: the
+  cabinets started within 8 s of the first find each other and take their seats; none found, the cabinet
+  plays alone. Checked on two real cabinets: 8 Infinity kept its pair and
   opened co-op and in-store battle, 7 AAX kept its pair, 6 AA found both sides, up to the screen before the
   race.
 - Online: an ArcServer named by `TITLE_HOST`. It brings ALL.Net and the player's card (HTTP, `TITLE_PORT`),
@@ -786,7 +787,7 @@ guest on a PC and start without a server on real cabinets; 2.30's in-store battl
 | `FREE_PLAY` | true, false (true) | Free play, written to the board's EEPROM; on an empty save, from the next start |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
-| `LINK` | empty or addresses (empty) | The PCs of the in-store battle, cabinet 1 first; no `AUTO` for this game |
+| `LINK` | empty, addresses, `AUTO` (empty) | The PCs of the in-store battle, cabinet 1 first; `AUTO`: found before the start |
 | `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address |
 
 **Controls**

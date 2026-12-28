@@ -22,6 +22,7 @@
 #include <stdlib.h>
 #include <wchar.h>
 
+#include "autolink.h"
 #include "debugstart.h"
 #include "gamelist.h"
 #include "picker.h"
@@ -866,6 +867,43 @@ static void game_option(const wchar_t *name, const wchar_t *key, const wchar_t *
     }
 }
 
+// Initial D's LINK = AUTO: the cabinets found (autolink.cpp) said to the game and its companions as
+// LINK's addresses and CABINET, or LINK = OFF; the other games look for theirs by themselves (link.cpp)
+static void link_auto(const wchar_t *gamePath, const wchar_t *iniPath, wchar_t *sets, size_t size, size_t *setsLen)
+{
+    const WlKnownGame *known = wl_known_game(gamePath, NULL);
+    if (!known || (strncmp(known->name, "initiald", 8) && strcmp(known->name, "idz") && strcmp(known->name, "idac")))
+        return;
+    wchar_t name[32], value[64];
+    swprintf(name, 32, L"%S", known->name);
+    const wchar_t *given = *setsLen ? sets : NULL;
+    game_option(name, L"LINK", L"", iniPath, given, value, 64);
+    const wchar_t *word = value + wcsspn(value, L" \t");
+    if (_wcsnicmp(word, L"AUTO", 4))
+        return;
+    game_option(name, L"LINK_WAIT", L"10000", iniPath, given, value, 64);
+    int wait = _wtoi(value);
+    if (wait < 2500 || wait > 60000)
+        wait = 10000;
+    game_option(name, L"CABINET", L"0", iniPath, given, value, 64);
+    int wish = _wtoi(value), cabinet = 0;
+    game_option(name, L"LINK_NET", L"", iniPath, given, value, 64);
+    char net[64], list[128];
+    snprintf(net, sizeof net, "%s", u8(value));
+    int n = wl_autolink(known->name, wait, net, wish, list, sizeof list, &cabinet, say);
+    wchar_t found[256];
+    if (n)
+        swprintf(found, 256, L"Game.%s.LINK=%S\nGame.%s.CABINET=%d", name, list, name, cabinet);
+    else
+        swprintf(found, 256, L"Game.%s.LINK=OFF\nGame.%s.CABINET=0", name, name);
+    if (*setsLen + wcslen(found) + 2 > size)
+        return;
+    if (*setsLen)
+        sets[(*setsLen)++] = L'\n';
+    wcscpy_s(sets + *setsLen, size - *setsLen, found);
+    *setsLen += wcslen(found);
+}
+
 // The interface's language (lang.h): [Launcher] LANGUAGE of the settings file, else AUTO, or
 // --set Launcher.LANGUAGE=; handed to the DLL
 static void language_setting(const wchar_t *iniPath, const wchar_t *sets, wchar_t *out, size_t size)
@@ -1460,6 +1498,7 @@ int wmain(int argc, wchar_t **argv)
     SetEnvironmentVariableW(WL_ENV_CONTROLLERS, controllers ? L"1" : NULL);
     SetEnvironmentVariableW(WL_ENV_CONTROLS, controlsPath);
     SetEnvironmentVariableW(WL_ENV_INI, iniPath);
+    link_auto(gamePath, iniPath, sets, sizeof sets / sizeof *sets, &setsLen);
     SetEnvironmentVariableW(WL_ENV_SET, setsLen ? sets : NULL);
     wchar_t language[16];
     language_setting(iniPath, setsLen ? sets : NULL, language, 16);

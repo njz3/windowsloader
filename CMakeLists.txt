@@ -81,6 +81,7 @@ endif()
 # Started alone, it shows the game picker (Dear ImGui on Direct3D 11)
 add_executable(wl_launcher
     src/launcher/launcher.cpp
+    src/launcher/autolink.cpp
     src/launcher/debugstart.cpp
     src/launcher/gamelist.cpp
     src/launcher/picker.cpp
@@ -108,7 +109,7 @@ target_compile_options(wl_launcher PRIVATE ${WL_C_FLAGS})
 # SDL3 (vcpkg, static): the controllers of the settings window's bindings (pads.cpp), numbered as the game's
 find_package(SDL3 CONFIG REQUIRED)
 target_link_libraries(wl_launcher PRIVATE SDL3::SDL3-static d3d11 dxgi d3dcompiler windowscodecs ole32 oleaut32 dwmapi imm32 shell32 uuid user32
-    gdi32 advapi32 winmm version setupapi hid)
+    gdi32 advapi32 winmm version setupapi hid ws2_32 iphlpapi)
 # The interface's languages (src/common/lang.h): lang\<code>.po beside the programs
 add_custom_command(TARGET wl_launcher POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_directory ${PROJECT_SOURCE_DIR}/lang ${WL_OUTPUT_DIR}/lang)

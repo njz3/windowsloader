@@ -2402,6 +2402,44 @@ static HANDLE open_sysfile(const wchar_t *path, const char *who, int *unwritable
     return f;
 }
 
+// A copy's first start, no sysfile.dat yet: made with the blocks amdaemon 3.21's own first one has (the
+// credits' settings, the clock's, the DIP switches'), so that a linked cabinet has its seat at once.
+// Without it, every cabinet was seat 1 until the second start
+static void idac_new_sysfile(const wchar_t *path)
+{
+    static const unsigned char credit[] = {0, 0, 1, 1, 1, 0, 1, 1, 1, 1, 1, 3, 4, 5, 6, 0, 0x64}; // from +8
+    static const unsigned char clock[] = {1, 0, 0, 0, 10, 0, 0, 1, 0xFF, 0xFF, 0xFF};
+    static const struct
+    {
+        int at;
+        const unsigned char *bytes;
+        size_t n;
+    } blocks[] = {{0, credit, sizeof credit}, {0x200, clock, sizeof clock}, {0x2800, NULL, 0}};
+    static unsigned char data[0x6000];
+    for (size_t i = 0; i < sizeof blocks / sizeof *blocks; i++)
+    {
+        unsigned char *b = data + blocks[i].at;
+        if (blocks[i].n)
+            memcpy(b + 8, blocks[i].bytes, blocks[i].n);
+        unsigned c = idac_crc32(b + 4, SYSFILE_BLOCK - 4);
+        memcpy(b, &c, 4);
+        memcpy(b + 0x3000, b, SYSFILE_BLOCK);
+    }
+    wchar_t buf[MAX_PATH * 2];
+    const wchar_t *at = wl_files_write_path(path, buf, MAX_PATH * 2);
+    wl_busy_enter();
+    HANDLE f = CreateFileW(at, GENERIC_WRITE, 0, NULL, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, NULL);
+    DWORD w = 0;
+    BOOL ok = f != INVALID_HANDLE_VALUE && WriteFile(f, data, sizeof data, &w, NULL) && w == sizeof data;
+    if (f != INVALID_HANDLE_VALUE)
+        CloseHandle(f);
+    if (!ok && f != INVALID_HANDLE_VALUE)
+        DeleteFileW(at); // cut short: amdaemon makes its own
+    wl_busy_leave();
+    if (ok)
+        wl_log("idac: AMFS sysfile.dat made (this copy's first start)");
+}
+
 static void idac_sysfile(void)
 {
     wchar_t path[MAX_PATH];
@@ -2411,8 +2449,14 @@ static void idac_sysfile(void)
     if (f == INVALID_HANDLE_VALUE)
     {
         if (!unwritable)
-            wl_log("idac: no AMFS sysfile.dat yet (amdaemon makes it at its first start): the DIP switches and free play from the next one");
-        return;
+            idac_new_sysfile(path);
+        f = unwritable ? INVALID_HANDLE_VALUE : open_sysfile(path, "idac", &unwritable);
+        if (f == INVALID_HANDLE_VALUE)
+        {
+            if (!unwritable)
+                wl_log("idac: no AMFS sysfile.dat and it cannot be made: the DIP switches and free play from amdaemon's next start");
+            return;
+        }
     }
     static unsigned char data[0x6000];
     DWORD n = 0;

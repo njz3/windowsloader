@@ -193,8 +193,8 @@ static const WlGameOption g_idzOptions[] = {
      WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL},
     WL_SERVOBOARD_OPTIONS("100"),
     ID_LINK_OPTIONS(WL_N("Les adresses réelles des PC des bornes, la borne 1 d'abord (elle garde le server box du magasin), la même "
-                         "ligne sur chacun : 192.168.1.21,192.168.1.22. Vide : la borne reste seule. Pas AUTO pour ce jeu. Pris au "
-                         "prochain lancement."),
+                         "ligne sur chacun : 192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent "
+                         "seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."),
                     WL_N("Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Le SEAT NUMBER du menu de test du jeu doit "
                          "être le même. Pris au prochain lancement.")),
 };
@@ -304,8 +304,8 @@ static const WlGameOption g_idacOptions[] = {
           "dans le dossier AMDaemon ou avec son chemin complet. Vide : aucun patch. Pris au prochain lancement."),
      WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL},
     ID_LINK_OPTIONS(WL_N("Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : "
-                         "192.168.1.21,192.168.1.22. AUTO : les bornes se trouvent seules sur le réseau. Vide : la borne reste seule. "
-                         "Pris au prochain lancement."),
+                         "192.168.1.21,192.168.1.22. AUTO : les bornes lancées à 8 secondes près au plus se trouvent seules ; aucune "
+                         "autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement."),
                     WL_N("Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Siège laissé sur Seul : le siège est ce "
                          "numéro (1 à 4). Pris au prochain lancement.")),
 };
@@ -503,8 +503,8 @@ static const char g_id8FreePlayHelp[] =
 static const char g_id8LinkHelp[] =
     WL_N("Les adresses réelles des PC des bornes, la borne 1 d'abord, la même ligne sur chacun : "
          "192.168.1.21,192.168.1.22. Chaque borne a alors sa carte réseau (192.168.1.11, .12...) et parle aux autres ; "
-         "la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes se trouvent seules. Vide : la borne "
-         "reste seule. Pris au prochain lancement.");
+         "la server box reste sur le serveur (hôte ci-dessus). AUTO : les bornes lancées à 8 secondes près au plus se trouvent "
+         "seules ; aucune autre : la borne joue seule. Vide : la borne reste seule. Pris au prochain lancement.");
 static const char g_id8CabinetHelp[] =
     WL_N("Sa place dans LINK ; 0 : trouvée par l'adresse du PC dans LINK. Les bornes 1 et 2 sont réglées seules en "
          "paire A, sièges 1 et 2 (sur une sauvegarde neuve, au deuxième lancement). Pris au prochain lancement.");

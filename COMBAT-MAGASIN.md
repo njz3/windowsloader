@@ -71,9 +71,12 @@ serveur par l'autre borne.
 En ligne de commande, la même chose :
 `windowsloader.exe --set Game.LINK=192.168.1.21,192.168.1.22 --set Game.CABINET=2 <jeu>`.
 
-`LINK = AUTO` : les bornes se trouvent seules sur le réseau (UDP 50765) et prennent les numéros libres
-dans l'ordre où elles démarrent. Le siège du jeu doit quand même correspondre : mieux vaut écrire les
-adresses. Initial D Zero refuse `AUTO` (son server box doit tourner sur la borne 1).
+`LINK = AUTO`, la même ligne sur toutes les bornes : elles se trouvent seules sur le réseau, sans adresse ni
+numéro à écrire. windowsloader les cherche avant de lancer le jeu (UDP 50768, à laisser passer dans le
+pare-feu pour `windowsloader.exe` et `windowsloader64.exe`), pendant 10 secondes à partir de la première
+lancée (`LINK_WAIT`, en ms), ou jusqu'à la quatrième borne trouvée. Leurs numéros, donc leurs sièges, suivent
+leurs adresses, ou `CABINET` quand il est écrit (une préférence). Aucune autre borne, ou une borne lancée trop
+tard : elle joue seule. `LINK_NET = 192.168.1` choisit la carte réseau.
 
 ## Ce que fait windowsloader
 
@@ -118,9 +121,9 @@ adresses. Initial D Zero refuse `AUTO` (son server box doit tourner sur la borne
 
 - Comme SWDC : borne n = 192.168.172.(10 + n), MAC …:(05 + n − 1), diffusions vers chaque PC de `LINK`.
 - `SEAT` laissé sur `S` (seul) : le siège écrit dans les DIP switches est `CABINET` (1 à 4, écrit dans
-  le fichier ; avec `LINK = AUTO` ou `CABINET = 0`, régler `SEAT` à la main). Le siège 1 sert aussi de
-  serveur de livraison. Comme toujours pour `SEAT`, amdaemon le prend au lancement suivant celui qui a
-  créé `sysfile.dat`.
+  le fichier, ou trouvé par `LINK = AUTO` ; avec `CABINET = 0`, régler `SEAT` à la main). Le siège 1 sert
+  aussi de serveur de livraison. Une copie jamais lancée n'a pas encore son `sysfile.dat` : windowsloader le
+  fait, pour que le siège soit bon dès le premier lancement.
 
 ## Le journal
 
