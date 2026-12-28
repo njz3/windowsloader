@@ -1748,6 +1748,12 @@ static void probe_forget(UINT_PTR s);
 static int g_lanPeers;
 
 static int(WINAPI *obind)(UINT_PTR, const struct sockaddr *, int);
+static void (*g_bindWatch)(int port);
+void wl_system_bind_watch(void (*seen)(int port))
+{
+    g_bindWatch = seen;
+}
+
 static int(WINAPI *ogetsockname)(UINT_PTR, struct sockaddr *, int *);
 
 // Several cabinets on one PC (wl_link_one_pc): a game's socket not bound yet bound to the cabinet's
@@ -1811,6 +1817,8 @@ static int WINAPI hbind(UINT_PTR s, const struct sockaddr *a, int len)
     {
         char t[32], where[128];
         wl_log("bind %s -> %d [%s]", sockaddr_text(a, len, t, sizeof t), r, where_of(WL_CALLER, where, sizeof where));
+        if (!r && g_bindWatch && a && len >= 8)
+            g_bindWatch(((const unsigned char *)a)[2] << 8 | ((const unsigned char *)a)[3]);
     }
     SetLastError(err);
     return r;

@@ -1797,6 +1797,12 @@ static DWORD WINAPI hGetFileAttributesA(LPCSTR name)
     return attr;
 }
 
+static void (*g_missingWatch)(const wchar_t *path);
+void wl_files_missing_watch(void (*seen)(const wchar_t *path))
+{
+    g_missingWatch = seen;
+}
+
 static DWORD(WINAPI *oGetFileAttributesW)(LPCWSTR);
 static DWORD WINAPI hGetFileAttributesW(LPCWSTR name)
 {
@@ -1812,6 +1818,8 @@ static DWORD WINAPI hGetFileAttributesW(LPCWSTR name)
     {
         char path[MAX_PATH * 2];
         on_attributes(wl_u8(name, path, sizeof path), attr, WL_CALLER);
+        if (attr == INVALID_FILE_ATTRIBUTES && g_missingWatch)
+            g_missingWatch(name);
     }
     SetLastError(err);
     return attr;

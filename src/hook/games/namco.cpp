@@ -1534,6 +1534,77 @@ static DWORD WINAPI mkdx_auto_follow(void *)
         }
 }
 
+#ifndef _WIN64
+// v1.18, a cabinet alone: a shorter start. The game's sequence ([[+0xaaee58]+0x3c]: 0 the boot check,
+// 2 the legal notice, 3 the logo, 4 the demonstration) and its loading screen ([[+0xac3834]+4], its
+// byte +0x8c 1 while shown). Up to the notice, the loading screens (before and after the boot check)
+// take their files one or two a frame and are not held to the screen's 60 frames (wl_present_unpaced);
+// the boot check between them counts frames, most of them waited for nothing: eight times as fast,
+// the seconds it leaves the board, the card reader and the server unchanged (mkdx_short_start). Only
+// the start: the loading screens between two races are left as they are
+#define BOOT_FASTER 8
+static double mkdx_boot_pace(void)
+{
+    static int done, last = -1;
+    if (done || g_linkCount)
+        return -1;
+    int sequence = 0, loading = 0;
+    __try
+    {
+        ULONG_PTR s = *(volatile ULONG_PTR *)(g_mkdxExe + 0xaaee58);
+        if (s)
+            sequence = *(volatile int *)(s + 0x3c);
+        s = *(volatile ULONG_PTR *)(g_mkdxExe + 0xac3834);
+        if (s && (s = *(volatile ULONG_PTR *)(s + 4)) != 0)
+            loading = *(volatile unsigned char *)(s + 0x8c) == 1;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return -1;
+    }
+    const int now = sequence << 1 | loading;
+    if (now != last)
+        wl_log("namco: the start: sequence %d%s", sequence, loading ? ", loading" : "");
+    last = now;
+    if (sequence >= 2 && !loading)
+    {
+        done = 1;
+        return -1;
+    }
+    return loading ? 0 : 1000.0 / 60 / BOOT_FASTER;
+}
+
+static float g_noticeSeconds = 2; // the legal notice's, 10 in the game
+
+static void mkdx_short_start(void)
+{
+    // LOCAL NETWORK CHECK counts 600 frames, whatever happens, for the network card the game has just
+    // reset (ipconfig /release, its route): windowsloader leaves the PC's as it is, there is nothing
+    // to wait for. Linked, the game's own 600, the other cabinets being found then
+    static const unsigned char wait600[7] = {0xC7, 0x46, 0x38, 0x58, 0x02, 0x00, 0x00}, wait60[7] = {0xC7, 0x46, 0x38, 0x3C, 0x00, 0x00, 0x00};
+    wl_patch_code(g_mkdxExe + 0x2035CA, wait600, wait60, 7, "LOCAL NETWORK CHECK: 1 s in place of 10 (a cabinet alone)");
+    wl_patch_code(g_mkdxExe + 0x203630, wait600, wait60, 7, "LOCAL NETWORK CHECK: 1 s in place of 10 (a cabinet alone)");
+    // The boot check's time limits, in frames (cmp [reg+n], limit): as many seconds as before
+    static const struct
+    {
+        DWORD at;
+        int immediate; // its place in the instruction
+        DWORD frames;
+    } limits[] = {{0x202569, 3, 600}, {0x202C5A, 3, 600}, {0x20309A, 3, 600}, {0x2032A1, 3, 900}, {0x203432, 3, 900}, {0x203C5E, 6, 1800}, {0x204809, 3, 300}};
+    int made = 1;
+    for (const auto &l : limits)
+    {
+        const DWORD longer = l.frames * BOOT_FASTER;
+        made &= wl_patch_code(g_mkdxExe + l.at + l.immediate, (const unsigned char *)&l.frames, (const unsigned char *)&longer, 4, "a time limit of the boot check, in frames") != 0;
+    }
+    // The notice's seconds: fld [the game's 10.0] made fld [2.0]
+    const DWORD tenAt = (DWORD)(ULONG_PTR)(g_mkdxExe + 0x68CFE4), twoAt = (DWORD)(ULONG_PTR)&g_noticeSeconds;
+    wl_patch_code(g_mkdxExe + 0x3F1E7B, (const unsigned char *)&tenAt, (const unsigned char *)&twoAt, 4, "the legal notice shown 2 s in place of 10");
+    if (made)
+        wl_present_unpaced(mkdx_boot_pace);
+}
+#endif
+
 // The link's settings: LINK's addresses, CABINET the cabinet's number (0: the first of LINK's
 // addresses that is this PC's); LINK = AUTO: found on the network, the first started cabinet 1
 static void mkdx_settings(void)
@@ -1542,6 +1613,7 @@ static void mkdx_settings(void)
     wl_camera_settings();
     g_cameraWheelOn = wl_game_option_bool("CAMERA_WHEEL_ON");
     wl_d3d10_points_fix(); // its menus, black on a recent Intel GPU
+    wl_d3dx10_pump_threads(); // its loading screens
     char textures[16];
     wl_game_option("TEXTURES", textures, sizeof textures);
     wl_d3dx10_small_textures(!_stricmp(textures, "SMALL")  ? WL_TEXTURES_SMALLER
@@ -1621,7 +1693,13 @@ static void mkdx_settings(void)
 #endif
     }
     else
+    {
         wl_log("namco: cabinet %d (192.168.112.%d), alone", g_cabinet, 10 + g_cabinet);
+#ifndef _WIN64
+        if (g_mkdxExe)
+            mkdx_short_start();
+#endif
+    }
 }
 
 // ------------------------------------------------------------------------------
@@ -2339,11 +2417,11 @@ static HRESULT WINAPI mkdx_CoCreateInstance(REFCLSID cls, LPUNKNOWN outer, DWORD
     {
         // The game asks once, at boot: AMAuthd, started a few seconds before, may not serve its class
         // yet (E_NOINTERFACE, the game then offline for good). Asked again for up to 30 seconds.
-        for (int i = 0; FAILED(hr) && i < 60; i++)
+        for (int i = 0; FAILED(hr) && i < 300; i++)
         {
             if (i == 0)
                 wl_log("namco: AMAuthd's IAuth -> 0x%08lx, asked again until AMAuthd answers (30 s at most)", (unsigned long)hr);
-            Sleep(500);
+            Sleep(100);
             hr = omkdx_CoCreateInstance(cls, outer, ctx, iid, out);
         }
         wl_log("namco: AMAuthd's IAuth -> 0x%08lx%s", (unsigned long)hr, SUCCEEDED(hr) ? ": the game online, its calls logged" : " (offline)");

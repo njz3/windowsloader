@@ -2108,7 +2108,14 @@ static void d1gp_settings(void)
 {
     wl_ffb_direct(wl_game_option_bool("FFB_DIRECT"));
     if (!wl_link_settings(GetModuleHandleW(NULL)))
+    {
+        // Alone, its start looks for the other cabinet for 900 frames, 30 s ("Connection : FAILURE" on
+        // the screen, its count set at +0x8561c), then goes on by itself: 1 s
+        static const unsigned char waitWas[10] = {0xC7, 0x05, 0x14, 0xF6, 0x61, 0x00, 0x84, 0x03, 0x00, 0x00};
+        static const unsigned char wait[10] = {0xC7, 0x05, 0x14, 0xF6, 0x61, 0x00, 0x1E, 0x00, 0x00, 0x00};
+        wl_patch_code((void *)0x48561C, waitWas, wait, sizeof wait, "alone: the search for the other cabinet at the start, 1 s instead of 30 s");
         return;
+    }
     static const unsigned char printWas[5] = {0xC3, 0xCC, 0xCC, 0xCC, 0xCC};
     unsigned char jump[5] = {0xE9};
     LONG to = (LONG)((ULONG_PTR)d1gp_print - (0x4A87C0 + 5));

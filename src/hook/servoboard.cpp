@@ -274,6 +274,29 @@ static void play_15069(void) // under g_fxLock
     wl_ffb_set_vibration(o.sine, o.periodMs);
 }
 
+// The game's centring of the wheel at its start (FF, FA, 81, 82, FC, 80 on ... F0, 80 off): Initial D 6 to
+// 8 push it left and right with the torque only, which Sega's motor and its gears damp. A direct motor
+// swings from side to side, and is let go at full speed: it ended against its stop. Damped for that time,
+// and the torque let go at F0
+#define START_DAMPER 0.25
+static int g_startStage; // 1 FF seen, 2 the centring, 3 F0 seen
+static ULONGLONG g_startAt;
+
+static void start_stage(const unsigned char *f)
+{
+    if (f[0] == 0xFF)
+        g_startStage = 1;
+    else if (f[0] == 0x80 && g_startStage == 1 && (f[1] || f[2]))
+    {
+        g_startStage = 2;
+        g_startAt = GetTickCount64();
+    }
+    else if (f[0] == 0xF0 && g_startStage == 2)
+        g_startStage = 3;
+    else if (g_startStage >= 2 && (f[0] == 0x80 || GetTickCount64() - g_startAt > 10000))
+        g_startStage = 0;
+}
+
 static void play(void) // under g_fxLock
 {
     if (g_15069)
@@ -298,6 +321,10 @@ static void play(void) // under g_fxLock
         }
         damper = board_out(g_damperParam * (g_damperSpeed > 0x10 ? 16.0 / g_damperSpeed : 1.0));
     }
+    if (g_startStage >= 2 && damper < START_DAMPER)
+        damper = START_DAMPER;
+    if (g_startStage == 3)
+        torque = 0;
     WlServoboardOutput o = {torque, spring, g_springCentre * SPRING_CENTRE_PER_COUNT, saturation, damper, sine, sine ? 2000 / g_sineFrequency : 0};
     if (g_outputTaken && g_outputTaken(&o))
         return;
@@ -410,8 +437,18 @@ static void effects(const unsigned char *f, int value)
     LeaveCriticalSection(&g_fxLock);
 }
 
+static void (*g_watch)(const unsigned char *);
+void wl_servoboard_watch(void (*seen)(const unsigned char *frame))
+{
+    g_watch = seen;
+}
+
 static void frame(const unsigned char *f)
 {
+    if (g_watch)
+        g_watch(f);
+    if (!g_15069)
+        start_stage(f);
     int value = ((f[1] & 0x7F) << 7 | (f[2] & 0x7F)) - 0x80;
     if (g_freeTest && (f[0] == 0xFF || f[0] == 0x83) && g_freeRunning != (f[0] == 0xFF))
     {

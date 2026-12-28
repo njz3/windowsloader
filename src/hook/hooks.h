@@ -182,6 +182,7 @@ int wl_netenv_resolve(const char *host, unsigned *ip);
 // The game's broadcasts (x.x.x.255) sent to 127.0.0.1 instead, the same port: a game whose cabinets
 // elect a host by broadcast hears itself and becomes the host, nothing leaves the PC
 void wl_system_loopback_broadcast(int on);
+void wl_system_bind_watch(void (*seen)(int port)); // each port the game listens on
 // The game's broadcasts sent to the address target gives (network order, 0 for none), the same port:
 // a shop's server found by broadcast, on the user's server
 void wl_system_broadcast_to(unsigned long (*target)(void));
@@ -312,6 +313,10 @@ enum
 void wl_d3dx10_small_textures(int mode);
 // The points a game draws with another topology through a geometry shader (d3d11hook.cpp), given as points
 void wl_d3d10_points_fix(void);
+void wl_present_unpaced(double (*pace)(void)); // DXGI: no wait for the screen while pace() answers 0 or more, a frame's shortest ms
+void wl_files_missing_watch(void (*seen)(const wchar_t *path)); // each file the game asks for that is not there
+void wl_gl_unpaced(int (*unpaced)(void)); // OpenGL: no wait for the screen while unpaced() answers 1
+void wl_d3dx10_pump_threads(void); // D3DX10's thread pump given more processing threads (shorter loadings)
 void wl_gl_hooks(void);
 void wl_gl_picture(int width, int height); // from a game's module: its OpenGL picture's size, in the lower left corner of its window
 // From a game's module, before its first frame: the framebuffer it draws in at this size in place of

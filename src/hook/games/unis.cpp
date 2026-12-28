@@ -992,6 +992,25 @@ static void speed_patches(unsigned char *exe)
         wl_patch_code(exe + 0x7F2E0, dec, ret, 1, "Crazy Speed's dongle decryption (in clear)");
 }
 
+// The network engine's threads, three a processor (+0x346b80): offline their completion port is never
+// made, the wait for it fails at once and they ask again without end, over every processor, in the
+// loading as in a race. A failure for want of a port now takes 50 ms; one made later is waited for as before
+static BOOL(WINAPI *oSpeedCompletion)(HANDLE, LPDWORD, PULONG_PTR, LPOVERLAPPED *, DWORD);
+static BOOL WINAPI speed_completion(HANDLE port, LPDWORD bytes, PULONG_PTR key, LPOVERLAPPED *ov, DWORD timeout)
+{
+    BOOL r = oSpeedCompletion(port, bytes, key, ov, timeout);
+    DWORD e = GetLastError();
+    if (!r && ov && !*ov && e == ERROR_INVALID_HANDLE)
+    {
+        static volatile LONG told;
+        if (!InterlockedExchange(&told, 1))
+            wl_log("game: Crazy Speed's network threads have no port to wait on (offline): 50 ms between two tries, not none");
+        Sleep(50);
+        SetLastError(e);
+    }
+    return r;
+}
+
 static int crazy_speed(const wchar_t *exePath, const wchar_t *base, const char **name, const char **title)
 {
     if (_wcsicmp(base, L"Client_r.exe"))
@@ -1019,6 +1038,8 @@ static int crazy_speed(const wchar_t *exePath, const wchar_t *base, const char *
         wl_log("game: %s, not the program this was made for (CRC32 %08lX, not 42B6AC2D): its dongle, licence and network left as they are", *title, crc);
     if (wl_patch_iat((HMODULE)exe, "WS2_32.dll", MAKEINTRESOURCEA(4), (void *)speed_connect, (void **)&oSpeedConnect))
         wl_log("game: %s: connections outside the PC and its LAN refused (offline)", *title);
+    if (!wl_patch_iat((HMODULE)exe, "KERNEL32.dll", "GetQueuedCompletionStatus", (void *)speed_completion, (void **)&oSpeedCompletion))
+        wl_log("game: %s: GetQueuedCompletionStatus not in the import table: its network threads left as they are", *title);
     wl_game_use_options("crazyspeed");
     wl_game_option_hooks("FFB_CENTERING", speed_spring_apply, NULL);
     wl_game_option_hooks("FFB_DAMPER", speed_damper_apply, NULL);

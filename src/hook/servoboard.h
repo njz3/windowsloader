@@ -31,6 +31,7 @@ struct WlServoboardOutput
 };
 void wl_servoboard_output(int (*taken)(const WlServoboardOutput *output));
 void wl_servoboard_play_again(void);
+void wl_servoboard_watch(void (*seen)(const unsigned char *frame)); // each command, before it is played
 
 // The ALLS motor board 838-15069 as THE ARCADE drives it (from segatools' board/ffb.c, public domain),
 // each effect under its gain (0 to 2: 1 as the game asks); spring: the damper's share given as a pull to
