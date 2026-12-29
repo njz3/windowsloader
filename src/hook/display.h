@@ -103,6 +103,12 @@ enum WlVsync
 };
 int wl_display_vsync(void);
 void wl_display_set_vsync(int vsync);
+// A game that loads a step at each frame: while its function says it loads, it does not wait for the
+// screen (Direct3D 10 and 11), but with VSYNC = ON. It answers the most frames a second, WL_LOADING_FREE
+// for as many as the PC can, 0 once loaded. Called at each frame, on the thread that presents
+#define WL_LOADING_FREE (-1)
+void wl_display_set_loading(int (*loading)(void));
+int wl_display_loading(void);
 void wl_display_set_show_frame(int on);
 
 // WIDTH x HEIGHT, 0 x 0 for AUTO: the one the game started with, and the one to save (used at the

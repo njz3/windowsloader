@@ -50,7 +50,7 @@ common to all games; the open points and known bugs are in [NOTES.md](NOTES.md).
 | [Initial D THE ARCADE](#initial-d-the-arcade-idac) | `idac` | ALLS, 2021 | not known | to try | Sega motor board, physics | 4, not checked | cards, matching |
 | [Sega World Drivers Championship](#sega-world-drivers-championship-swdc) | `swdc` | ALLS | 1920x1080 (to confirm) | plays, with reservations | Sega servoboard | not checked | cards |
 | [Storm Racer G](#storm-racer-g-srg) | `srg` | Sega PC | 1360x768 | plays, with reservations | position servo | 8 | — |
-| [Mario Kart Arcade GP DX 1.10, 1.18](#mario-kart-arcade-gp-dx-mkdx) | `mkdx` | System ES3 | 1360x768 | plays | position servo and vibration | 4 | 1.18 only |
+| [Mario Kart Arcade GP DX 1.10, 1.18](#mario-kart-arcade-gp-dx-mkdx) | `mkdx` | System ES3 | 1360x768 | plays | position servo and vibration, physics (1.18) | 4 | 1.18 only |
 | [Mario Kart Arcade GP DX 1.05, 1.06, 1.06.35](#mario-kart-arcade-gp-dx-mkdx) | `mkdx` | System ES3 | 1360x768 | plays, with reservations (1.06 USA never tried) | position servo and vibration | 4, not checked | — |
 | [Wangan Midnight Maximum Tune 5](#wangan-midnight-maximum-tune-5-5-dx-and-6-wmmt5-wmmt5dxp-wmmt6) | `wmmt5` | System ES3X, 2014 | not known | plays, with reservations | position servo and vibration | 4 | — |
 | [Wangan Midnight Maximum Tune 5 DX+](#wangan-midnight-maximum-tune-5-5-dx-and-6-wmmt5-wmmt5dxp-wmmt6) | `wmmt5dxp` | System ES3X, 2016 | 1360x768 | plays, with reservations | position servo and vibration | 4 | — |
@@ -1089,13 +1089,26 @@ with the boards only, without the code changes for the key and the network: it m
 
 **Native resolution**: 1360x768, for all the versions (1.05 and 1.06 USA not checked).
 
+**Internal resolution and wide screen, 1.18 only**: `[Display] WIDTH`, `HEIGHT` (the Tab menu's Internal
+resolution) is the size of its picture and of its 3D. With `ASPECT_RATIO = 21:9`, or a size wider than 16:9, the
+race fills the screen: more of the view on the sides, the lap, the coins, the course's name and who hit whom at the
+left edge, the ranking at the right one. The menus, the page before a race and the continue screen stay at 16:9 with
+black bars. Both taken at the next start.
+At 21:9, the blue banner of the page before the next round stays at 16:9.
+
+**Start, 1.18 only**: shorter, by as much as the PC is fast; `NOTICES_FAST_START` (off by default) takes 9 s more off it.
+The game loads a step at each frame: while it does, it no longer waits for the screen (`VSYNC = ON` keeps the wait).
+The boot check keeps its pace with linked cabinets, a server, a real card reader or the cabinet's real boards; with a
+server, the loading also waits for the sign-in. A server without event data no longer keeps the Banapass card refused
+for the first 30 s.
+
 | | 1.05 | 1.06 (USA) | 1.06.35 | 1.10 | 1.18 |
 |---|---|---|---|---|---|
 | Program's CRC32 | `C7BD1948`, `3CED423E` | `2A5F62F3` | `81D94584` | `4D386327` | `280295A6` |
 | Protection key | Sentinel HASP, bypassed | Sentinel HASP, bypassed | Sentinel HASP, bypassed | Namco USB key, emulated | Namco USB key, emulated |
 | Card reader | NFC on COM4 | NFC on COM4 | NFC on COM4 | NFC on COM4 | `bngrw.dll` |
 | Emulated Banapass card | no | no | no | no | yes |
-| Test input | press: on, press again: off | same as 1.05 | same as 1.05 | on while held | on while held |
+| Test input | press: on, press again: off | same as 1.05 | same as 1.05 | same as 1.05 | same as 1.05 |
 | Brake | pedal, and a switch past half way | same as 1.05 | same as 1.05 | pedal | pedal |
 | Wheel force and camera settings | given ON by `CAMERA_WHEEL_ON` | same as 1.05 | same as 1.05 | set in the test menu | set in the test menu |
 | Online (ALL.Net) | no | no | no | no | yes |
@@ -1116,6 +1129,13 @@ with the boards only, without the code changes for the key and the network: it m
 | `BANAPASS_CHIP_ID` | 32 hex digits (empty) | The emulated card's chip ID (1.18 only). Empty: made from the access code |
 | `CARD_READER`, `CARD_READER_DEVICE` | `EMULATED`, `PCSC`, `PN532`, `SEGA`, `PICO` (`EMULATED`); name or port (empty) | A real card reader of the PC in place of the emulated one, all versions |
 | `CAMERA`, `CAMERA_PICTURE` | `AUTO`, `PICTURE` or a camera's name (`AUTO`); picture file (empty: black) | Players' photos: the PC's camera, else a still picture |
+| `NOTICES_FAST_START` | true, false (`false`) | 1.18: the start's NOTICE screen shown half a second instead of 10 s |
+| `FFB_PHYSICS` | true, false (`false`) | 1.18: adds to the game's force a little of what the kart does (see Force feedback) |
+| `FFB_PHYSICS_STEERING` | 0 to 200 % (100) | The wheel heavier with the speed |
+| `FFB_PHYSICS_DRIFT` | 0 to 200 % (100) | The tyres' scrub during a drift |
+| `FFB_PHYSICS_ROAD` | 0 to 200 % (100) | The ground: grass, earth, sand, water, planks, stones |
+| `FFB_PHYSICS_ENGINE` | 0 to 200 % (100) | The revs at the start, the boosts |
+| `FFB_PHYSICS_KERBS` | 0 to 200 % (100) | The landings |
 
 `LINK_NET` and `LINK_WAIT` (read from the file, not in the menu) choose the network card and the search time
 of `LINK = AUTO`.
@@ -1128,10 +1148,10 @@ of `LINK = AUTO`.
 | Accelerator | `P1_Gas` | pedal, 0 to 65535 | Accelerates |
 | Brake | `P1_Brake` | pedal, 0 to 65535 | Brakes (1.05, 1.06: also a switch past half way) |
 | Item | `Action` | button | Uses the item, confirms |
-| Mario | `Nitro` | button | The Mario button |
+| Mario | `Nitro` | button | The Mario button; down a line in the menus |
 | Start | `P1_Start` | button | Sent to the board; no use seen in 1.18's switch test |
 | Coin | `P1_Coin` | button | One coin per press |
-| Test | `Test` | button | Opens the test menu, which lasts while the switch is on (see the table of versions) |
+| Test | `Test` | button | Opens the test menu, pressed again leaves it |
 | Service | `P1_Service` | button | Service |
 | MenuUp | `SelectUp` | button | Test menu, up |
 | MenuDown | `SelectDown` | button | Test menu, down |
@@ -1140,11 +1160,15 @@ of `LINK = AUTO`.
 
 Read through a JVS board, Namco NA-JV (COM3, 115200 bauds, 10-bit analog channels). Calibrate the wheel and
 the pedals in the test menu. The game also sees a DirectInput "Namco Steering Wheel" with the same wheel,
-pedals and buttons: it is the only game controller listed, the PC's own ones are hidden from it.
+pedals and buttons but the Mario one: it is the only game controller listed, the PC's own ones are hidden from it.
 
 **Force feedback**: the game holds the wheel in a position, with a vibration: `FFB_GAIN_SPRING` and `FFB_GAIN_SINE`
 adjust them. The game sends no force while the setting is OFF in its test menu: ハンドル反力の使用 (1.18),
 Reaction force (French 1.10), STEERING WHEEL REACTION (1.05 and 1.06, turned ON by `CAMERA_WHEEL_ON`).
+
+`FFB_PHYSICS` (1.18 only) adds effects read from the player's kart, in groups with a strength each
+(`FFB_PHYSICS_*`): steering, drift, road, engine, landings. The walls, the hops and the slowing ground stay the game's own.
+The game's own knocks are felt more often with it too. Off by default.
 
 **Link**
 
@@ -1163,6 +1187,11 @@ Reaction force (French 1.10), STEERING WHEEL REACTION (1.05 and 1.06, turned ON 
   started with windowsloader a few seconds before the game. `AUTH_SERVER` in `[Game.mkdx]` gives the
   server's address to both. The game then reaches the title server which that server names. Which profiles
   and rankings it brings depends on that server: not known here.
+- An untouched copy of 1.18 starts as it is, its files left alone. Online, `AMCUS\AMConfig.ini` with the
+  cabinet's drives (`F:\WritableConfig.ini`) is read with this PC's paths, a missing `WritableConfig.ini` is given
+  (E19-10, "USB dongle error 1", otherwise). The IC card vendor, ON in the factory's settings and not emulated, is
+  given OFF whatever the test menu says (E23-02 otherwise).
+  A PC with its own `F:` and the file `AMConfig.ini` names there keeps that file as it is written.
 - Without a server the game stays offline, shows its offline banner and plays normally: its 36-hour offline
   limit is taken as not reached in 1.10 and 1.18 (no such change is made for 1.05 and 1.06).
 

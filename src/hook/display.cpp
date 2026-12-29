@@ -577,6 +577,18 @@ void wl_display_set_vsync(int vsync)
         wl_log("display: VSYNC %s (the menu)", g_vsyncNames[vsync]);
 }
 
+static int (*g_loading)(void);
+
+void wl_display_set_loading(int (*loading)(void))
+{
+    g_loading = loading;
+}
+
+int wl_display_loading(void)
+{
+    return g_loading ? g_loading() : 0;
+}
+
 int wl_display_show_frame(void)
 {
     return g_showFrame != 0;

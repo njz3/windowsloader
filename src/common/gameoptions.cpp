@@ -387,21 +387,29 @@ static const WlGameOption g_gticlub3Options[] = {
           "dans le fichier)."),                                                                                                         \
      WL_OPTION_INT, NULL, 0, 4, "0", 1, NULL}
 
-#define MKDX_AUTH_OPTION                                                                                                                \
-    {"AUTH_SERVER", WL_N("Serveur ALL.Net (en ligne)"),                                                                                 \
-     WL_N("IP de ton serveur (ArcServer, ARTEMiS) pour AMAuthd, le démon d'authentification de la borne : naominet.jp lui est envoyé. " \
-          "Vide : le jeu reste hors ligne. Pris au prochain lancement."),                                                               \
-     WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL}
+// Their texts out of the macros: scripts/lang_update.py does not read the #define lines
+static const char g_mkdxAuthLabel[] = WL_N("Serveur ALL.Net (en ligne)");
+static const char g_mkdxAuthHelp[] =
+    WL_N("IP de ton serveur (ArcServer, ARTEMiS) pour AMAuthd, le démon d'authentification de la borne : naominet.jp lui est envoyé. "
+         "Vide : le jeu reste hors ligne. Pris au prochain lancement.");
+#define MKDX_AUTH_OPTION {"AUTH_SERVER", g_mkdxAuthLabel, g_mkdxAuthHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL}
 
-#define MKDX_CARD_OPTIONS                                                                                                                   {"BANAPASS_ACCESS_CODE", WL_N("Numéro de carte Banapass"),                                                                               WL_N("Les 20 chiffres de ta carte virtuelle. Insert (ou P1_Card) la pose sur le lecteur. Un numéro différent = un autre profil."),       WL_OPTION_TEXT, NULL, 0, 0, "", 0, NULL},                                                                          {"BANAPASS_CHIP_ID", WL_N("Identifiant de puce Banapass"),                                                                               WL_N("32 chiffres hexadécimaux, l'identifiant de la puce de la carte."), WL_OPTION_TEXT, NULL, 0, 0,                                    "", 0, NULL}
+static const char g_mkdxCardLabel[] = WL_N("Numéro de carte Banapass");
+static const char g_mkdxCardHelp[] =
+    WL_N("Les 20 chiffres de ta carte virtuelle. Insert (ou P1_Card) la pose sur le lecteur. Un numéro différent = un autre profil.");
+static const char g_mkdxChipLabel[] = WL_N("Identifiant de puce Banapass");
+static const char g_mkdxChipHelp[] = WL_N("32 chiffres hexadécimaux, l'identifiant de la puce de la carte.");
+#define MKDX_CARD_OPTIONS                                                                                                               \
+    {"BANAPASS_ACCESS_CODE", g_mkdxCardLabel, g_mkdxCardHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 0, NULL},                                 \
+        {"BANAPASS_CHIP_ID", g_mkdxChipLabel, g_mkdxChipHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 0, NULL}
 
 // The link's cabinets (read by mkdx_settings), as SWDC's: the same line on each PC
-#define MKDX_LINK_OPTION                                                                                                                \
-    {"LINK", WL_N("Link en LAN (adresses des PC)"),                                                                                     \
-     WL_N("Les adresses réelles des PC des bornes, la principale d'abord, la même ligne sur chacun : 192.168.10.118,192.168.10.119. "     \
-          "Vide ou OFF : la borne reste seule. AUTO : les bornes qui lancent le jeu se trouvent sur le réseau, la première lancée "      \
-          "est la 1. Chaque PC trouve sa place par son adresse. Pris au prochain lancement."),                                          \
-     WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL}
+static const char g_mkdxLinkLabel[] = WL_N("Link en LAN (adresses des PC)");
+static const char g_mkdxLinkHelp[] =
+    WL_N("Les adresses réelles des PC des bornes, la principale d'abord, la même ligne sur chacun : 192.168.10.118,192.168.10.119. "
+         "Vide ou OFF : la borne reste seule. AUTO : les bornes qui lancent le jeu se trouvent sur le réseau, la première lancée "
+         "est la 1. Chaque PC trouve sa place par son adresse. Pris au prochain lancement.");
+#define MKDX_LINK_OPTION {"LINK", g_mkdxLinkLabel, g_mkdxLinkHelp, WL_OPTION_TEXT, NULL, 0, 0, "", 1, NULL}
 
 // The large 3D textures in the 32-bit game's memory (d3d11hook.cpp's wl_d3dx10_small_textures)
 static const WlOptionChoice g_mkdxTextureChoices[] = {
@@ -419,15 +427,33 @@ static const char g_mkdxTexturesHelp[] =
 #define MKDX_TEXTURES_OPTION \
     {"TEXTURES", g_mkdxTexturesLabel, g_mkdxTexturesHelp, WL_OPTION_CHOICE, g_mkdxTextureChoices, 0, 0, "AUTO", 1, NULL}
 
+#define MKDX_OPTIONS                                                                                                                    \
+    MKDX_CABINET_OPTION, MKDX_LINK_OPTION, MKDX_TEXTURES_OPTION, MKDX_AUTH_OPTION, MKDX_CARD_OPTIONS, KEYCHIP_OPTION,                    \
+        WL_CARD_READER_OPTIONS, WL_CAMERA_OPTIONS
+
 static const WlGameOption g_mkdxOptions[] = {
-    MKDX_CABINET_OPTION,
-    MKDX_LINK_OPTION,
-    MKDX_TEXTURES_OPTION,
-    MKDX_AUTH_OPTION,
-    MKDX_CARD_OPTIONS,
-    KEYCHIP_OPTION,
-    WL_CARD_READER_OPTIONS,
-    WL_CAMERA_OPTIONS,
+    MKDX_OPTIONS,
+};
+
+// 1.18: mkdxffb.cpp's physics force feedback besides
+static const WlGameOption g_mkdx118Options[] = {
+    MKDX_OPTIONS,
+    {"NOTICES_FAST_START", WL_N("Avertissements du démarrage raccourcis"),
+     WL_N("Au démarrage, l'écran NOTICE dure une demi-seconde au lieu de 10 s. Pris au prochain lancement."), WL_OPTION_BOOL, NULL, 0, 0,
+     "false", 1, NULL},
+    {"FFB_PHYSICS", WL_N("Retour de force physique"),
+     WL_N("Ajoute à la force du jeu, gardée telle quelle, un peu de ce que fait le kart en course : la vitesse, le sol, les "
+          "dérapages, les atterrissages. Demande FORCE FEEDBACK à ON dans le menu de test (GAME OPTIONS)."),
+     WL_OPTION_BOOL, NULL, 0, 0, "false", 0, NULL},
+    {"FFB_PHYSICS_STEERING", WL_N("Poids du volant (%)"), WL_N("Le volant plus dur avec la vitesse."), WL_OPTION_INT, NULL, 0, 200,
+     "100", 0, NULL},
+    {"FFB_PHYSICS_DRIFT", WL_N("Glisse (%)"), WL_N("Le frottement des pneus pendant un dérapage."), WL_OPTION_INT, NULL, 0, 200, "100",
+     0, NULL},
+    {"FFB_PHYSICS_ROAD", WL_N("Route (%)"), WL_N("Le sol sous les roues : herbe, terre, sable, eau, planches, pierre."), WL_OPTION_INT,
+     NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_ENGINE", WL_N("Moteur (%)"), WL_N("Le moteur au départ, les turbos."),
+     WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
+    {"FFB_PHYSICS_KERBS", WL_N("Bordures et bosses (%)"), WL_N("Les atterrissages."), WL_OPTION_INT, NULL, 0, 200, "100", 0, NULL},
 };
 
 
@@ -909,6 +935,7 @@ static const struct
     TABLE(wmmt5),
     TABLE(wmmt6),
     TABLE(mkdx),
+    TABLE(mkdx118),
     TABLE(mkdx105),
     TABLE(credit),
     TABLE(ssasr),
@@ -961,6 +988,7 @@ const char *wl_game_options_table_of(const char *name, const char *version)
         {"mkdx", "1.05", "mkdx105"},
         {"mkdx", "1.06.35", "mkdx105"},
         {"mkdx", "1.06", "mkdx105"},
+        {"mkdx", "1.18", "mkdx118"},
         {"mkdx", NULL, "mkdx"},
         // ringedge.cpp: Initial D 6 and 7 the same (their server, their card), 8 with its physics force feedback
         {"initiald6", NULL, "id67"},

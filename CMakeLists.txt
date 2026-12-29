@@ -189,6 +189,8 @@ add_library(wl_hook SHARED
     src/hook/games/model2drive.cpp
     src/hook/games/fordracing.cpp
     src/hook/games/initiald8display.cpp
+    src/hook/games/mkdxdisplay.cpp
+    src/hook/games/mkdxffb.cpp
     src/hook/games/ringedge.cpp
     src/hook/games/taito.cpp
     src/hook/games/konami.cpp

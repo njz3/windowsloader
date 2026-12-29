@@ -330,11 +330,17 @@ To decide:
 ### Namco
 
 - **Mario Kart DX**
-  - Bug: 1.10: "E05-11 ERROR DEVICE" in the test menu, without effect. 1.18: an error box seen once at 640x480.
+  - Bug: "E05-11 ERROR DEVICE" in the test menu, without effect. 1.18: an error box seen once at 640x480.
   - Not checked: the sign's and the under lamp's LEDs of 1.06 on a cabinet (sent since; right on a PC in 1.06.35).
   - Not checked: 1.06 (USA) at all; the link, the real camera and the card reader of 1.05 and 1.06; `TEXTURES` on
     1.05, 1.10 and AMD; what 1.18 does online.
+  - Bug: without `FFB_PHYSICS`, short knocks are often lost (namco.cpp's `com1_write`): to be decided at a wheel.
+  - Not checked: 1.18's `FFB_PHYSICS`, the last changes to the revs and the boosts, on a wheel; the end of
+    a linked race in its wide screen.
+  - Not checked: 1.18's shorter start with real boards (its boot check keeps its pace there).
+  - Not checked: an untouched 1.18 online on a real server (its start checked without one).
   - Not done: hiding 1.18's red banner about the network.
+  - Not done: internal resolution, wide screen, the shorter start and `FFB_PHYSICS` on 1.05 to 1.10 (other addresses).
   - Limit: 1.10 and 1.18 do not link together; a setting saved while linked keeps the link's PCB-ID.
 - **Wangan Midnight Maximum Tune 5, 5 DX+, 6**
   - Bug: 6: the check of the game server never ends and is skipped; what works online is not known.
