@@ -37,6 +37,11 @@ void wl_servoboard_play_again(void);
 // the centre too, as a cabinet's wheel has. Called before the game opens the port
 void wl_servoboard_838_15069(double constant, double rumble, double damper, double spring);
 
+// Initial D Zero, whose board is that one too (segatools' idzhook): its vibration (85) read as strength
+// then period, where the older boards have frequency then strength. Its torque and its damper stay the
+// servoboard's: its damper goes up to 127, THE ARCADE's to 40. Called before the game opens the port
+void wl_servoboard_rumble_15069(void);
+
 // K.O. Drive's and Sonic's power-on tests turn the wheel each way with the motor and stop on an
 // error (K.O. Drive 1001; Sonic looks for the board on the next port) unless the wheel went. Once
 // asked for, from the board's reset to the gain set at the test's end, the wheel is the one the

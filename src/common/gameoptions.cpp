@@ -117,9 +117,23 @@ static const char g_sbGainHelp[] = WL_N("La force du couple et des vibrations de
                                         "ce pourcentage). 0 (Automatique, ou AUTO dans le fichier) : 100 %, et la réduction que le jeu demande "
                                         "à la carte est compensée, ressort et amortissement compris ; comme 100 à pleine force. Le journal note le couple le plus fort que le jeu demande. Pris au prochain lancement.");
 static const WlOptionChoice g_sbGainAuto[] = {{"0", WL_N("Automatique")}, {NULL, NULL}};
+static const char g_sbVibrationLabel[] = WL_N("Vibrations de la carte moteur (%)");
+static const char g_sbVibrationHelp[] = WL_N("Les vibrations seules, en plus de la force du volant ci-dessus. 0 : aucune. Pris au prochain lancement.");
+static const char g_sbOrderLabel[] = WL_N("Lecture des vibrations");
+static const char g_sbOrderHelp[] = WL_N("L'ordre des deux valeurs que le jeu envoie pour ses vibrations ; il dépend de la carte moteur de la borne. "
+                                         "Automatique : celui de la carte du jeu. À changer si les vibrations sont trop fortes, trop "
+                                         "faibles ou d'un mauvais rythme. Pris au prochain lancement.");
+static const WlOptionChoice g_sbOrders[] = {
+    {"AUTO", WL_N("Automatique")},
+    {"FREQUENCY", WL_N("Fréquence puis force")},
+    {"PERIOD", WL_N("Force puis période")},
+    {NULL, NULL},
+};
 #define WL_SERVOBOARD_OPTIONS(gain)                                                                \
     {"FFB_FULL", g_sbFullLabel, g_sbFullHelp, WL_OPTION_BOOL, NULL, 0, 0, "true", 1, NULL, NULL},  \
-    {"FFB_GAIN", g_sbGainLabel, g_sbGainHelp, WL_OPTION_INT, g_sbGainAuto, 0, 400, gain, 1, NULL, NULL}
+    {"FFB_GAIN", g_sbGainLabel, g_sbGainHelp, WL_OPTION_INT, g_sbGainAuto, 0, 400, gain, 1, NULL, NULL}, \
+    {"FFB_VIBRATION", g_sbVibrationLabel, g_sbVibrationHelp, WL_OPTION_INT, NULL, 0, 400, "100", 1, NULL, NULL}, \
+    {"FFB_VIBRATION_ORDER", g_sbOrderLabel, g_sbOrderHelp, WL_OPTION_CHOICE, g_sbOrders, 0, 0, "AUTO", 1, NULL, NULL}
 
 static const WlGameOption g_swdcOptions[] = {
     {"CABINET", WL_N("Type de borne"),

@@ -168,9 +168,13 @@ static ULONGLONG g_lastFrame;
 //   for on all the board plays, spring and damper included; with FFB_FULL there is nothing left to make
 //   up for. Initial D Zero's menus centre the wheel themselves: above 100 % that loop swings the wheel
 //   left and right, so 100 % for it as for the others.
+// - FFB_VIBRATION: the vibration's own share, in percent, on top of FFB_GAIN;
+// - FFB_VIBRATION_ORDER: how the vibration's two bytes are read, AUTO being the game's board.
 // A game without them (their table has none): the strength as the game sets it, 100 %.
 static int g_optionsRead, g_full, g_autoGain;
-static double g_gameGain = 1;
+static double g_gameGain = 1, g_vibrationGain = 1;
+static int g_rumble15069; // the vibration read as the 838-15069's: strength then period
+static int g_15069;       // THE ARCADE's board (wl_servoboard_838_15069), whose rumble and damper are its own
 static int g_strongest; // the strongest torque the game asked, logged as it grows (to set FFB_GAIN)
 
 static void read_options(void) // under g_fxLock
@@ -187,6 +191,17 @@ static void read_options(void) // under g_fxLock
     wl_log("servoboard: %s, the game's gain %.0f%%%s (its options FFB_FULL, FFB_GAIN)",
            g_full ? "full strength" : "the strength as the game sets it", g_gameGain * 100,
            g_autoGain ? " (automatic: the game's reduction made up for)" : "");
+    if (g_15069) // THE ARCADE: FFB_RUMBLE, its board known
+        return;
+    wl_game_option("FFB_VIBRATION", v, sizeof v);
+    int vibration = v[0] ? atoi(v) : 100;
+    g_vibrationGain = (vibration < 0 ? 0 : vibration > 400 ? 400 : vibration) / 100.0;
+    wl_game_option("FFB_VIBRATION_ORDER", v, sizeof v);
+    int forced = !_stricmp(v, "PERIOD") || !_stricmp(v, "FREQUENCY");
+    if (forced)
+        g_rumble15069 = !_stricmp(v, "PERIOD");
+    wl_log("servoboard: vibration %.0f%%, read as %s%s (its options FFB_VIBRATION, FFB_VIBRATION_ORDER)", g_vibrationGain * 100,
+           g_rumble15069 ? "strength then period" : "frequency then strength", forced ? "" : ", the game's board");
 }
 
 // A fraction of the board's strength
@@ -198,6 +213,12 @@ static double board_out(double level)
     if (g_autoGain && gain > 0)
         x = x * 127.0 / gain;
     return x / 127.0;
+}
+
+static double vibration_out(double level)
+{
+    double x = board_out(level) * g_gameGain * g_vibrationGain;
+    return x > 1 ? 1 : x;
 }
 
 // A torque asked, for the log: what FFB_GAIN is set from
@@ -230,10 +251,18 @@ static int page_torque(void)
 
 static int (*g_outputTaken)(const WlServoboardOutput *); // a game's module playing it itself
 
-// THE ARCADE's board (wl_servoboard_838_15069), whose rumble and damper are its own
-static int g_15069;
 static double g_gain15069[4] = {1, 1, 1, 1}; // constant, rumble, damper, spring
 static int g_rumbleStrength, g_rumblePeriod, g_damperLevel;
+
+void wl_servoboard_rumble_15069(void)
+{
+    g_rumble15069 = 1;
+}
+
+static int rumble_period(void)
+{
+    return 10 + g_rumblePeriod * 4;
+}
 
 void wl_servoboard_838_15069(double constant, double rumble, double damper, double spring)
 {
@@ -266,7 +295,7 @@ static void play_15069(void) // under g_fxLock
     rumble = rumble > 1 ? 1 : rumble;
     if (on)
         note_torque(g_torque);
-    WlServoboardOutput o = {on ? g_torque / 127.0 * g_gain15069[0] : 0, spring, 0, spring, damper > 1 ? 1 : damper, rumble, 10 + g_rumblePeriod * 4};
+    WlServoboardOutput o = {on ? g_torque / 127.0 * g_gain15069[0] : 0, spring, 0, spring, damper > 1 ? 1 : damper, rumble, rumble_period()};
     if (g_outputTaken && g_outputTaken(&o))
         return;
     wl_ffb_set_parts(o.torque, 0, 0, 0);
@@ -282,6 +311,7 @@ static void play(void) // under g_fxLock
         return;
     }
     double torque = 0, sine = 0, spring = 0, saturation = 0, damper = 0;
+    int periodMs = 0;
     if (g_enabled)
     {
         int t = g_torque + page_torque();
@@ -289,8 +319,16 @@ static void play(void) // under g_fxLock
         note_torque(t);
         if (!(g_shortMode && GetTickCount64() - g_lastFrame > SHORT_MODE_MS))
             torque = board_out(t) * g_gameGain;
-        if (g_sineFrequency && g_sineAmplitude)
-            sine = board_out(g_sineAmplitude) * g_gameGain;
+        if (g_rumble15069)
+        {
+            sine = vibration_out(g_rumbleStrength);
+            periodMs = sine ? rumble_period() : 0;
+        }
+        else if (g_sineFrequency && g_sineAmplitude)
+        {
+            sine = vibration_out(g_sineAmplitude);
+            periodMs = sine ? 2000 / g_sineFrequency : 0;
+        }
         if (g_springOn && g_springStiffness)
         {
             spring = board_out(g_springStiffness);
@@ -298,7 +336,7 @@ static void play(void) // under g_fxLock
         }
         damper = board_out(g_damperParam * (g_damperSpeed > 0x10 ? 16.0 / g_damperSpeed : 1.0));
     }
-    WlServoboardOutput o = {torque, spring, g_springCentre * SPRING_CENTRE_PER_COUNT, saturation, damper, sine, sine ? 2000 / g_sineFrequency : 0};
+    WlServoboardOutput o = {torque, spring, g_springCentre * SPRING_CENTRE_PER_COUNT, saturation, damper, sine, periodMs};
     if (g_outputTaken && g_outputTaken(&o))
         return;
     wl_ffb_set_parts(o.torque, 0, 0, 0);

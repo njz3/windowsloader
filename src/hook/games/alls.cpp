@@ -3387,8 +3387,10 @@ static void nu_setup(int daemon, int box)
     wl_vdev_register(&g_led);
     wl_vdev_label("COM11", WL_N("Carte des lampes (837-15070)"));
     led_declare();
-    // The wheel's motor on COM1, opened at the game's start: Sega's servoboard, as Initial D 6 to 8's
+    // The wheel's motor on COM1, opened at the game's start: Sega's servoboard, as Initial D 6 to 8's,
+    // but for its vibration
     wl_servoboard_register("COM1");
+    wl_servoboard_rumble_15069();
 }
 
 // A folder and the ones above it made (inside wl_busy_enter: windowsloader's own, the path

@@ -498,6 +498,8 @@ Sega RingWide, 2011, 32 bits, Direct3D 9, `game.exe` (CRC32 `CEDBD852`), 1280x72
 | `FREE_PLAY` | true, false (true) | Free play; false: one game a coin |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
+| `FFB_VIBRATION` | 0 to 400 % (100) | The vibration alone, on top of `FFB_GAIN` |
+| `FFB_VIBRATION_ORDER` | **AUTO**, FREQUENCY, PERIOD | How the vibration's two values are read: AUTO as the game's motor board, else frequency then strength, or strength then period |
 | `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address in `LINK` |
 | `VIRTUAL_DISPLAY` | `AUTO`, `<width>x<height>`, `OFF` (`AUTO`) | Screen size told to the game; `AUTO`: 1280x720 when the real screen is smaller |
 | `LINK` | empty, `AUTO`, addresses (empty) | The linked PCs, cabinet 1 first; in the file, not in the menu's table |
@@ -551,6 +553,8 @@ Sega RingWide, 2013, 32 bits, Direct3D 9, `M-DriveR_RingWide.exe` (CRC32 `0C2B05
 |---|---|---|
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
+| `FFB_VIBRATION` | 0 to 400 % (100) | The vibration alone, on top of `FFB_GAIN` |
+| `FFB_VIBRATION_ORDER` | **AUTO**, FREQUENCY, PERIOD | How the vibration's two values are read: AUTO as the game's motor board, else frequency then strength, or strength then period |
 | `CABINET` | 0 to 6 (0) | Number in the link; 0: from the PC's address in `LINK`. Cabinet 1 leads the race |
 | `LINK` | empty, `AUTO`, addresses (empty) | The linked PCs, cabinet 1 first; in the file, not in the menu's table |
 
@@ -668,6 +672,8 @@ keep their files' sizes.
 | `FREE_PLAY_DCOIN` | true, false (false) | 8 Infinity only: in free play, the D coin purchase (Factory, car settings: the offer given without a credit) and the stamp card kept; the original game removes them in free play |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
+| `FFB_VIBRATION` | 0 to 400 % (100) | The vibration alone, on top of `FFB_GAIN` |
+| `FFB_VIBRATION_ORDER` | **AUTO**, FREQUENCY, PERIOD | How the vibration's two values are read: AUTO as the game's motor board, else frequency then strength, or strength then period |
 | `FFB_PHYSICS` | `true`, `false` (`false`) | 8 Infinity only: physics force feedback, effects read from the car added to the game's force (see Force feedback) |
 | `FFB_PHYSICS_STEERING`, `_DRIFT`, `_ROAD`, `_ENGINE`, `_KERBS`, `_IMPACTS` | 0 to 200 (100) | Each group of those effects' strength, in % |
 | `FFB_PHYSICS_GAME` | 0 to 200 (100) | The game's own force kept with them, in % |
@@ -786,6 +792,8 @@ guest on a PC and start without a server on real cabinets; 2.30's in-store battl
 | `FREE_PLAY` | true, false (true) | Free play, written to the board's EEPROM; on an empty save, from the next start |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
+| `FFB_VIBRATION` | 0 to 400 % (100) | The vibration alone, on top of `FFB_GAIN` |
+| `FFB_VIBRATION_ORDER` | **AUTO**, FREQUENCY, PERIOD | How the vibration's two values are read: AUTO as the game's motor board, else frequency then strength, or strength then period |
 | `LINK` | empty or addresses (empty) | The PCs of the in-store battle, cabinet 1 first; no `AUTO` for this game |
 | `CABINET` | 0 to 8 (0) | Number in the link; 0: from the PC's address |
 
@@ -812,7 +820,8 @@ to another, and goes back to 1st (or to the H shifter's gear) at each race's sta
 No key section of its own.
 
 **Force feedback**: computed by the game, for a Sega servoboard, emulated. `FFB_FULL` and `FFB_GAIN` set its
-strength. The direction was checked with the game's FORCE FEEDBACK TEST.
+strength. The direction was checked with the game's FORCE FEEDBACK TEST. Its vibration is read as THE ARCADE's
+(the same motor board, 838-15069: strength, then period).
 
 **Link**
 - Local, the in-store battle: addresses in `LINK` on every PC. Each cabinet has its own card,
@@ -962,6 +971,8 @@ cabinet. The game's texts are Japanese.
 | `FREE_PLAY` | true, false (true) | Free play, written to amdaemon's `sysfile.dat` |
 | `FFB_FULL` | true, false (true) | Board at full strength: the game's maximum force and gain are left out |
 | `FFB_GAIN` | 0 to 400 % (100), 0 or AUTO: automatic | This game's torque and vibration. Automatic: the reduction the game asks is made up for |
+| `FFB_VIBRATION` | 0 to 400 % (100) | The vibration alone, on top of `FFB_GAIN` |
+| `FFB_VIBRATION_ORDER` | **AUTO**, FREQUENCY, PERIOD | How the vibration's two values are read: AUTO as the game's motor board, else frequency then strength, or strength then period |
 | `LINK` | empty, `AUTO`, addresses (empty) | The shop's PCs, main cabinet first |
 | `VIRTUAL_DISPLAY` | `AUTO`, `<width>x<height>`, `OFF` (`AUTO`) | Screen size told to the game; `AUTO`: 1280x720 when the real screen is smaller |
 
