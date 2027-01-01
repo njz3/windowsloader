@@ -3369,13 +3369,14 @@ static void nu_link_settings(void)
     }
     // The game's own address, which it puts in its packets (+0x28) and its pair sends its 0x11 to
     // directly (the cabinet is recognised after 10 of them, ERROR 8402 otherwise): the card of
-    // GetAdaptersInfo in 192.168.158.0, the shop's network (exe+0x4d09da), 0.0.0.0 without one.
-    // Linked, the card is LINK's 192.168.172.(10 + k): that network taken in its place
+    // GetAdaptersInfo in 192.168.158.0, the shop's network (2.30: exe+0x4d09da, 1.31: +0x4b720a),
+    // 0.0.0.0 without one. Linked, the card is LINK's 192.168.172.(10 + k): that network taken in its place
     if (k && !g_nuBox)
     {
         unsigned char *exe = (unsigned char *)GetModuleHandleW(NULL);
         static const unsigned char shop[6] = {0x81, 0xF9, 0x00, 0x9E, 0xA8, 0xC0}, link[6] = {0x81, 0xF9, 0x00, 0xAC, 0xA8, 0xC0};
-        wl_patch_code(exe + 0x4D09DA, shop, link, 6, "idz: its own address looked for in LINK's 192.168.172.0, not the shop's 192.168.158.0");
+        const int first = !memcmp(exe + 0x4B720A, shop, sizeof shop); // Ver.1.31
+        wl_patch_code(exe + (first ? 0x4B720A : 0x4D09DA), shop, link, 6, "idz: its own address looked for in LINK's 192.168.172.0, not the shop's 192.168.158.0");
     }
 }
 

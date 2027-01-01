@@ -298,8 +298,7 @@ To decide:
   - Bug: 1.31 with a server shows "ERROR 8008" (the ALL.Net router), then goes on. Not without a server.
   - Test validates a line of GAME TEST MODE with a short press (250 ms seen), in both versions.
   - Bug: 1.31: "ERROR 8304" may show once when an earlier save is there; the game starts again by itself.
-  - Bug: 1.31's in-store battle does not link, "ERROR 8304" (2.30's does): its own address is corrected for 2.30 only.
-  - Not checked: pair B (cabinets 3 and 4).
+  - Not checked: 1.31's in-store battle to its end (its race starts and is driven); pair B (cabinets 3 and 4).
 - **Initial D THE ARCADE**
   - Not checked: on a cabinet, and linked.
   - Wide screen (idacdisplay.cpp): checked on 3.21.00 as a guest in story race 1, borderless and in a window. Not

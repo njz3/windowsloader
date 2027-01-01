@@ -820,8 +820,8 @@ strength. The direction was checked with the game's FORCE FEEDBACK TEST.
   192.168.172.(10+k), and its own board serial number; the game's broadcasts are sent to each PC. The shop's
   server box runs on cabinet 1 only. windowsloader writes SEAT NUMBER, the cabinet's number (1 to 4), into the
   game's settings, `SINGLE` without `LINK` (on an empty save, at the second start). Played
-  with two real cabinets in Ver.2.30, ArcServer on a third PC. With 1.31 it does not link: the correction
-  of the game's own address is made for 2.30. `CABINET` goes to 8; more than two never checked.
+  with two real cabinets in both versions, in Ver.2.30 with ArcServer on a third PC too. `CABINET` goes to 8;
+  more than two never checked.
 - Online: an ArcServer or ARTEMiS named by `TITLE_HOST`: ALL.Net (`TITLE_PORT`), Aime (22345) and the user
   database (10000). It brings the cards and the players' profiles. Without it ALL.Net and Aime are played on
   the PC and the game runs as a guest.
